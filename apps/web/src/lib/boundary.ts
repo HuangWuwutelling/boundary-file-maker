@@ -120,18 +120,40 @@ export interface SaveResult {
   size: number;
 }
 
+/** 一个待保存的文件 */
+export interface SaveFile {
+  name: string;
+  data: Uint8Array | Blob;
+  /** 「另存为」对话框里的类型说明 */
+  description: string;
+  /** 「另存为」对话框里的 MIME → 扩展名 */
+  accept: Record<string, string[]>;
+}
+
 interface SaveFileHandle {
   readonly name: string;
   createWritable(): Promise<{
-    write(data: Uint8Array): Promise<void>;
+    write(data: Uint8Array | Blob): Promise<void>;
     close(): Promise<void>;
   }>;
+}
+
+interface DirectoryHandle {
+  readonly name: string;
+  getFileHandle(
+    name: string,
+    options: { create: boolean },
+  ): Promise<SaveFileHandle>;
 }
 
 type SaveFilePicker = (options: {
   suggestedName?: string;
   types?: Array<{ description: string; accept: Record<string, string[]> }>;
 }) => Promise<SaveFileHandle>;
+
+type DirectoryPicker = (options?: { mode?: "read" | "readwrite" }) => Promise<
+  DirectoryHandle
+>;
 
 /** File System Access API 尚未进入 lib.dom，做最小本地声明 */
 function get_save_file_picker(): SaveFilePicker | null {
@@ -140,10 +162,17 @@ function get_save_file_picker(): SaveFilePicker | null {
   return typeof picker === "function" ? picker : null;
 }
 
-function download_zip(data: Uint8Array, filename: string): void {
-  const blob = new Blob([data as unknown as BlobPart], {
-    type: "application/zip",
-  });
+function get_directory_picker(): DirectoryPicker | null {
+  const picker = (globalThis as { showDirectoryPicker?: DirectoryPicker })
+    .showDirectoryPicker;
+  return typeof picker === "function" ? picker : null;
+}
+
+function is_abort(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "AbortError";
+}
+
+function download_blob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
@@ -152,6 +181,119 @@ function download_zip(data: Uint8Array, filename: string): void {
   anchor.click();
   anchor.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+function to_blob(data: Uint8Array | Blob, type: string): Blob {
+  if (data instanceof Blob) return data;
+  return new Blob([data as unknown as BlobPart], { type });
+}
+
+/** 从 accept 映射里取出 MIME 类型（键），没有就按二进制 */
+function mime_of(file: SaveFile): string {
+  return Object.keys(file.accept)[0] ?? "application/octet-stream";
+}
+
+/**
+ * 保存一组文件。
+ *
+ * 三级降级，保证文件一定能落到磁盘上：
+ * 1. 选一个文件夹（File System Access API）—— 一次交互写完全部文件，
+ *    文件名保持原样，最省事；
+ * 2. 逐个「另存为」—— 名字可能���用户改；
+ * 3. 普通下载 —— 落到浏览器的下载目录。
+ *
+ * 只走普通下载时，连续触发多个下载会被浏览器的「多文件下载」提示拦下，
+ * 所以有 File System Access API 时优先用前两种。
+ */
+export async function save_files(files: SaveFile[]): Promise<SaveResult[]> {
+  if (files.length === 0) return [];
+
+  const directory_picker = get_directory_picker();
+  if (directory_picker) {
+    try {
+      const directory = await directory_picker({ mode: "readwrite" });
+      for (const file of files) {
+        const handle = await directory.getFileHandle(file.name, {
+          create: true,
+        });
+        const writable = await handle.createWritable();
+        await writable.write(file.data);
+        await writable.close();
+      }
+      return files.map((file) => ({
+        status: "saved" as const,
+        name: file.name,
+        size: file.data instanceof Blob ? file.data.size : file.data.byteLength,
+      }));
+    } catch (error) {
+      if (is_abort(error)) {
+        return files.map((file) => ({
+          status: "cancelled" as const,
+          name: file.name,
+          size: file.data instanceof Blob
+            ? file.data.size
+            : file.data.byteLength,
+        }));
+      }
+      // 权限、跨域 iframe 等情况：往下退
+    }
+  }
+
+  const picker = get_save_file_picker();
+  if (picker) {
+    const results: SaveResult[] = [];
+    for (const file of files) {
+      try {
+        const handle = await picker({
+          suggestedName: file.name,
+          types: [{ description: file.description, accept: file.accept }],
+        });
+        const writable = await handle.createWritable();
+        await writable.write(file.data);
+        await writable.close();
+        results.push({
+          status: "saved",
+          name: handle.name,
+          size: file.data instanceof Blob
+            ? file.data.size
+            : file.data.byteLength,
+        });
+      } catch (error) {
+        if (is_abort(error)) {
+          results.push({
+            status: "cancelled",
+            name: file.name,
+            size: file.data instanceof Blob
+              ? file.data.size
+              : file.data.byteLength,
+          });
+          continue;
+        }
+        // 落到普通下载
+        download_blob(to_blob(file.data, mime_of(file)), file.name);
+        results.push({
+          status: "downloaded",
+          name: file.name,
+          size: file.data instanceof Blob
+            ? file.data.size
+            : file.data.byteLength,
+        });
+      }
+    }
+    return results;
+  }
+
+  return files.map((file) => {
+    download_blob(
+      to_blob(file.data, mime_of(file)),
+      file.name,
+    );
+    return {
+      status: "downloaded" as const,
+      name: file.name,
+      size: file.data instanceof Blob ? file.data.size : file.data.byteLength,
+    };
+  });
 }
 
 /**
@@ -164,32 +306,11 @@ export async function save_zip(
   data: Uint8Array,
   filename: string,
 ): Promise<SaveResult> {
-  const size = data.byteLength;
-  const picker = get_save_file_picker();
-
-  if (picker) {
-    try {
-      const handle = await picker({
-        suggestedName: filename,
-        types: [
-          {
-            description: "Shapefile ZIP",
-            accept: { "application/zip": [".zip"] },
-          },
-        ],
-      });
-      const writable = await handle.createWritable();
-      await writable.write(data);
-      await writable.close();
-      return { status: "saved", name: handle.name, size };
-    } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") {
-        return { status: "cancelled", name: filename, size };
-      }
-      // 权限、跨域 iframe 等情况：退回下载
-    }
-  }
-
-  download_zip(data, filename);
-  return { status: "downloaded", name: filename, size };
+  const [result] = await save_files([{
+    name: filename,
+    data,
+    description: "Shapefile ZIP",
+    accept: { "application/zip": [".zip"] },
+  }]);
+  return result;
 }

@@ -8,7 +8,7 @@
     "preview": "astro preview",
     "check": "astro check",
     "smoke": "node scripts/smoke.mjs",
-    "test": "node --test scripts/centroid.test.ts scripts/cells.test.ts scripts/interior-point.test.ts scripts/preview.test.ts scripts/boundary.test.ts scripts/multi-region.test.ts"
+    "test": "node --test scripts/centroid.test.ts scripts/cells.test.ts scripts/interior-point.test.ts scripts/preview.test.ts scripts/boundary.test.ts scripts/multi-region.test.ts scripts/imagery.test.ts"
   },
   "dependencies": {
     "@astrojs/react": "^7.1.2",

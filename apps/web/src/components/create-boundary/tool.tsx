@@ -35,9 +35,11 @@ import {
   files_to_shp,
   friendlyError,
   get_kml_from_kmz,
-  save_zip,
+  save_files,
+  type SaveFile,
   type ShpResult,
 } from "@/lib/boundary";
+import { render_boundary_jpeg } from "@/lib/imagery-render";
 import {
   combine_previews,
   preview_source,
@@ -192,7 +194,14 @@ export default function Tool() {
 
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<
-    { name: string; size: number; status: "saved" | "downloaded" } | null
+    {
+      name: string;
+      size: number;
+      status: "saved" | "downloaded";
+      jpgName: string | null;
+      jpgSize: number | null;
+      jpgError: string | null;
+    } | null
   >(null);
   const [saveCancelled, setSaveCancelled] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
@@ -428,15 +437,59 @@ export default function Tool() {
         BZ: form.bz.trim() || null,
       };
       const base_name = `${form.stage}${form.dkdm.trim()}`;
-      const data = await build_boundary_zip(base_name, fields, shp.shp);
-      const name = `${base_name}.zip`;
-      const result = await save_zip(data, name);
-      if (result.status === "cancelled") {
+
+      // 1. 矢量文件 ZIP：同名文件夹里套 Shapefile 五件套
+      const zip_data = await build_boundary_zip(base_name, fields, shp.shp);
+
+      // 2. 边界图片 JPG：卫星影像底图 + 红色边界
+      let jpgBlob: Blob | null = null;
+      let jpgError: string | null = null;
+      try {
+        const rings = preview.polygons.flat().map((ring) =>
+          ring.map(([lon, lat]) => ({ lon, lat }))
+        );
+        jpgBlob = await render_boundary_jpeg({
+          rings,
+          label: `${form.stage} ${form.dkdm.trim()}`.trim(),
+        });
+      } catch (caught) {
+        // 影像拉取失败不影响矢量文件，单独提示
+        jpgError = caught instanceof Error ? caught.message : String(caught);
+      }
+
+      // 3. 一次交互把两个文件都保存下来
+      const pending: SaveFile[] = [{
+        name: `${base_name}.zip`,
+        data: zip_data,
+        description: "Shapefile ZIP",
+        accept: { "application/zip": [".zip"] },
+      }];
+      if (jpgBlob) {
+        pending.push({
+          name: `${base_name}.jpg`,
+          data: jpgBlob,
+          description: "边界图片 JPEG",
+          accept: { "image/jpeg": [".jpg"] },
+        });
+      }
+      const results = await save_files(pending);
+
+      const zipResult = results[0];
+      if (zipResult.status === "cancelled") {
         setDone(null);
         setSaveCancelled(true);
         return;
       }
-      setDone({ name: result.name, size: result.size, status: result.status });
+      const jpgResult = results[1];
+
+      setDone({
+        name: zipResult.name,
+        size: zipResult.size,
+        status: zipResult.status,
+        jpgName: jpgResult?.name ?? null,
+        jpgSize: jpgResult?.size ?? null,
+        jpgError,
+      });
     } catch (error) {
       setGenError(friendlyError(error));
     } finally {
@@ -818,8 +871,8 @@ export default function Tool() {
           </h2>
           <p className="mt-1 text-xs text-muted-foreground">
             输出 {form.stage}
-            {form.dkdm.trim() || "地块代码"}.zip，内含 CGCS2000 坐标系的
-            Shapefile 五件套。
+            {form.dkdm.trim() || "地块代码"}.zip（同名文件夹内含 CGCS2000
+            Shapefile 五件套）与同名 .jpg（卫星影像底图 + 红色边界）。
           </p>
 
           <Button
@@ -860,6 +913,17 @@ export default function Tool() {
                   {formatBytes(done.size)}
                   {done.status === "downloaded" ? "，已开始下载" : ""}
                 </p>
+                {done.jpgName && (
+                  <p className="truncate text-muted-foreground">
+                    已生成 {done.jpgName}
+                    {done.jpgSize !== null ? `（${formatBytes(done.jpgSize)}）` : ""}
+                  </p>
+                )}
+                {done.jpgError && (
+                  <p className="mt-1 text-amber-700">
+                    边界图片未生成：{done.jpgError}（矢量文件不受影响）
+                  </p>
+                )}
               </div>
             </div>
           )}
