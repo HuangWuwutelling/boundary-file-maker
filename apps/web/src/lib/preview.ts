@@ -1,7 +1,7 @@
 import { parse_kml_content } from "@jsr/liuxspro__create-boundary";
-import { centroid_of } from "./centroid";
-import { parseCsvPoints } from "./csv";
-import type { LonLat } from "./geo";
+import { interior_point_of } from "./interior-point.ts";
+import { parseCsvPoints } from "./csv.ts";
+import type { LonLat } from "./geo.ts";
 
 export type SourceFormat = "csv" | "kml";
 
@@ -47,7 +47,10 @@ function count_points(polygons: Rings[]): number {
 
 function preview_csv(text: string, zone: number): PreviewData {
   const parsed = parseCsvPoints(text, zone);
-  const polygons: Rings[] = parsed.points.length >= 3 ? [[parsed.points]] : [];
+  // 每块互不相连的区域自成一个多边形
+  const polygons: Rings[] = parsed.rings
+    .filter((ring) => ring.length >= 3)
+    .map((ring) => [ring]);
   return {
     polygons,
     pointCount: parsed.rowCount,
@@ -57,7 +60,7 @@ function preview_csv(text: string, zone: number): PreviewData {
       ? `投影坐标 · 带号 ${parsed.zone}`
       : "坐标",
     error: parsed.error,
-    center: centroid_of(polygons),
+    center: interior_point_of(polygons),
     zoneInferred: parsed.zoneInferred,
   };
 }
@@ -77,7 +80,7 @@ function preview_kml(text: string): PreviewData {
     pointCount: count_points(polygons),
     label: polygons.length > 1 ? `KML · ${polygons.length} 个多边形` : "KML",
     error: polygons.length > 0 ? null : "KML 文件中未检测到多边形数据",
-    center: centroid_of(polygons),
+    center: interior_point_of(polygons),
     zoneInferred: false,
   };
 }
@@ -125,7 +128,7 @@ export function combine_previews(parts: PreviewData[]): PreviewData {
     pointCount,
     label,
     error,
-    center: centroid_of(polygons),
+    center: interior_point_of(polygons),
     zoneInferred: parts.some((part) => part.zoneInferred),
   };
 }

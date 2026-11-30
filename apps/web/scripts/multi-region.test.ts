@@ -1,0 +1,117 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { split_csv_blocks } from "../src/lib/cells.ts";
+import { preview_source } from "../src/lib/preview.ts";
+import { expand_sources } from "../src/lib/boundary.ts";
+import { files_to_shp } from "@jsr/liuxspro__create-boundary";
+
+/** 两块不相连的区域，用空行隔开 */
+const MULTI_CSV = `编号,X,Y
+1,3797916.479,39547228.491
+2,3798076.324,39547246.449
+3,3798062.844,39547399.598
+4,3797655.744,39547381.907
+5,3797694.864,39546951.091
+6,3797942.755,39546979.970
+
+1,3797716.479,39546228.491
+2,3797876.324,39546246.449
+3,3797862.844,39546399.598
+4,3797455.744,39546381.907
+5,3797494.864,39545951.091
+6,3797742.755,39545979.970`;
+
+interface ShpInfo {
+  numParts: number;
+  numPoints: number;
+}
+
+/** 解析 .shp 里唯一一条记录的 part / point 数量 */
+function read_shp_info(shp: Uint8Array): ShpInfo {
+  const view = new DataView(shp.buffer, shp.byteOffset, shp.byteLength);
+  // 文件头 100 字节 + 记录头 8 字节 + 形状类型 4 + 外包框 32 = 144
+  return {
+    numParts: view.getInt32(144, true),
+    numPoints: view.getInt32(148, true),
+  };
+}
+
+test("split_csv_blocks：空行把 CSV 拆成多块", () => {
+  const blocks = split_csv_blocks(MULTI_CSV);
+  assert.equal(blocks.length, 2);
+  assert.equal(blocks[0].split("\n").length, 7); // 表头 + 6 行
+  assert.equal(blocks[1].split("\n").length, 6); // 6 行，无表头
+});
+
+test("split_csv_blocks：没有空行时只有一块", () => {
+  const blocks = split_csv_blocks("a\nb\nc");
+  assert.deepEqual(blocks, ["a\nb\nc"]);
+});
+
+test("split_csv_blocks：忽略首尾空行与连续空行", () => {
+  assert.deepEqual(split_csv_blocks("\n\na\n\n\nb\n\n"), ["a", "b"]);
+});
+
+test("split_csv_blocks：空文本 → 没有块", () => {
+  assert.deepEqual(split_csv_blocks(""), []);
+  assert.deepEqual(split_csv_blocks("\n \n"), []);
+});
+
+test("expand_sources：CSV 的每块各自成一个文件", () => {
+  const files = expand_sources([
+    { name: "地块.csv", content: MULTI_CSV, format: "csv" },
+  ], 39);
+  assert.equal(files.length, 2);
+  assert.ok(files[0].content.includes("39547228.491"));
+  assert.ok(files[1].content.includes("39546228.491"));
+});
+
+test("expand_sources：KML 不拆分", () => {
+  const files = expand_sources([
+    { name: "地块.kml", content: "<kml></kml>", format: "kml" },
+  ], 39);
+  assert.equal(files.length, 1);
+  assert.equal(files[0].content, "<kml></kml>");
+});
+
+test("预览：多块 CSV 解析成多个多边形", () => {
+  const preview = preview_source("csv", MULTI_CSV, 39);
+  assert.equal(preview.error, null);
+  assert.equal(preview.polygons.length, 2);
+  assert.equal(preview.polygons[0][0].length, 6);
+  assert.equal(preview.polygons[1][0].length, 6);
+});
+
+test("生成：多区域合并成 shp 的一条记录、多个 part", async () => {
+  const files = expand_sources([
+    { name: "地块.csv", content: MULTI_CSV, format: "csv" },
+  ], 39);
+  const result = await files_to_shp(files);
+
+  const info = read_shp_info(result.shp.shp);
+  assert.equal(info.numParts, 2, "应有两个 part（两块区域）");
+  assert.equal(info.numPoints, 14, "每块 6 点 + 闭合点 = 7 点，共 14 点");
+
+  // DBF 只有一条记录，与 shp 的一条记录对应
+  const dbf = result.shp.dbf;
+  const view = new DataView(dbf.buffer, dbf.byteOffset, dbf.byteLength);
+  assert.equal(view.getInt32(4, true), 1, "DBF 应只有 1 条记录");
+});
+
+test("生成：多区域的面积是两块之和", async () => {
+  const files = expand_sources([
+    { name: "地块.csv", content: MULTI_CSV, format: "csv" },
+  ], 39);
+  const result = await files_to_shp(files);
+
+  const single = await files_to_shp(expand_sources([
+    {
+      name: "地块.csv",
+      content: MULTI_CSV.split("\n\n")[0],
+      format: "csv",
+    },
+  ], 39));
+
+  assert.ok(Math.abs(result.YDMJ - single.YDMJ * 2) < 1,
+    `多块面积 ${result.YDMJ} 应约为单块 ${single.YDMJ} 的两倍`);
+});

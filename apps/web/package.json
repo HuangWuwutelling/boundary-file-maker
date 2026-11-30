@@ -8,7 +8,7 @@
     "preview": "astro preview",
     "check": "astro check",
     "smoke": "node scripts/smoke.mjs",
-    "test": "node --test scripts/centroid.test.ts scripts/cells.test.ts"
+    "test": "node --test scripts/centroid.test.ts scripts/cells.test.ts scripts/interior-point.test.ts scripts/preview.test.ts scripts/boundary.test.ts scripts/multi-region.test.ts"
   },
   "dependencies": {
     "@astrojs/react": "^7.1.2",
@@ -32,6 +32,7 @@
     "@types/node": "^22.20.1",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "jszip": "^3.10.1",
     "typescript": "^6.0.3"
   }
 }

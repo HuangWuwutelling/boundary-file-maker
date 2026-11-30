@@ -76,6 +76,33 @@ export function normalize_csv_columns(text: string): string {
 /** 缺带号的投影坐标默认使用的 3 度带带号 */
 export const DEFAULT_ZONE = 39;
 
+/**
+ * 按空行把 CSV 拆成若干块。
+ *
+ * 空行用来分隔同一个地块里**互不相连**的区域 ——
+ * 每块独立成一个多边形，最终在 shp 里是同一条记录的多个 part。
+ * 表头只跟着第一块，后面的块直接从数据行开始。
+ */
+export function split_csv_blocks(text: string): string[] {
+  const lines = text.replace(/^﻿/, "").split(/\r?\n/);
+  const blocks: string[] = [];
+  let current: string[] = [];
+
+  for (const line of lines) {
+    if (line.trim() === "") {
+      if (current.length > 0) {
+        blocks.push(current.join("\n"));
+        current = [];
+      }
+      continue;
+    }
+    current.push(line);
+  }
+  if (current.length > 0) blocks.push(current.join("\n"));
+
+  return blocks;
+}
+
 /** 整数部分的位数（忽略正负号） */
 function integer_digits(cell: string): number {
   const value = cell.trim().replace(/^[+-]/, "");

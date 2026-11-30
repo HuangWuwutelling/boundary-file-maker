@@ -26,14 +26,15 @@ import {
   STAGES,
   validateFields,
 } from "@/lib/validation";
-import { DEFAULT_ZONE, normalize_csv } from "@/lib/cells";
+import { DEFAULT_ZONE } from "@/lib/cells";
 import { cn, formatBytes } from "@/lib/utils";
 import {
+  build_boundary_zip,
+  expand_sources,
   type Fields,
   files_to_shp,
   friendlyError,
   get_kml_from_kmz,
-  make_boundary_zip,
   save_zip,
   type ShpResult,
 } from "@/lib/boundary";
@@ -242,12 +243,14 @@ export default function Tool() {
     const timer = setTimeout(async () => {
       try {
         const result = await files_to_shp(
-          sources.map((item) => ({
-            name: item.name ?? `粘贴数据.${item.format}`,
-            content: item.format === "csv"
-              ? normalize_csv(item.text, zoneValue).text
-              : item.text,
-          })),
+          expand_sources(
+            sources.map((item) => ({
+              name: item.name ?? `粘贴数据.${item.format}`,
+              content: item.text,
+              format: item.format,
+            })),
+            zoneValue,
+          ),
         );
         if (cancelled) return;
         setShp(result);
@@ -424,8 +427,9 @@ export default function Tool() {
         SCDW: form.scdw.trim() || null,
         BZ: form.bz.trim() || null,
       };
-      const data = await make_boundary_zip(form.stage, fields, shp.shp);
-      const name = `${form.stage}${form.dkdm.trim()}.zip`;
+      const base_name = `${form.stage}${form.dkdm.trim()}`;
+      const data = await build_boundary_zip(base_name, fields, shp.shp);
+      const name = `${base_name}.zip`;
       const result = await save_zip(data, name);
       if (result.status === "cancelled") {
         setDone(null);

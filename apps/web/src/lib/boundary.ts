@@ -1,22 +1,87 @@
 import {
+  create_dbf,
   csv_to_shp,
   type Fields,
   files_to_shp,
   get_kml_from_kmz,
   kml_to_shp,
-  make_boundary_zip,
 } from "@jsr/liuxspro__create-boundary";
+import { DEFAULT_ZONE, normalize_csv, split_csv_blocks } from "./cells.ts";
 
 export {
   csv_to_shp,
   files_to_shp,
   get_kml_from_kmz,
   kml_to_shp,
-  make_boundary_zip,
 };
 export type { Fields };
 
 export type ShpResult = Awaited<ReturnType<typeof csv_to_shp>>;
+
+/** 一个输入源：CSV / KML 的原始内容 */
+export interface SourceInput {
+  name: string;
+  content: string;
+  format: "csv" | "kml";
+}
+
+/**
+ * 在扩展名前加上序号：`地块.csv` → `地块_2.csv`
+ *
+ * 核心库靠扩展名判断解析方式，序号必须留在扩展名之前。
+ */
+function with_index(name: string, index: number): string {
+  const dot = name.lastIndexOf(".");
+  if (dot <= 0) return `${name}_${index + 1}`;
+  return `${name.slice(0, dot)}_${index + 1}${name.slice(dot)}`;
+}
+
+/**
+ * 把输入源展开成核心库能吃的文件列表。
+ *
+ * CSV 里**空行分隔**的互不相连区域会拆成多个文件；
+ * 核心库把它们合并成同一个 MultiPolygon，最终 shp 里仍然只有
+ * **一条记录**（多个 part），DBF 也只有一行 —— 符合地块系统按地块一行的要求。
+ */
+export function expand_sources(
+  sources: SourceInput[],
+  zone: number = DEFAULT_ZONE,
+): { name: string; content: string }[] {
+  const files: { name: string; content: string }[] = [];
+
+  for (const source of sources) {
+    if (source.format !== "csv") {
+      files.push({ name: source.name, content: source.content });
+      continue;
+    }
+    const blocks = split_csv_blocks(source.content);
+    blocks.forEach((block, index) => {
+      files.push({
+        name: blocks.length > 1 ? with_index(source.name, index) : source.name,
+        content: normalize_csv(block, zone).text,
+      });
+    });
+  }
+
+  return files;
+}
+
+/**
+ * 打包边界 ZIP。
+ *
+ * Shapefile 五件套放在**同名文件夹**里（污染地块系统要求：
+ * 「将 shp 矢量文件存放在文件夹中，文件夹命名=所处阶段+地块编码，
+ * 然后将该文件夹压缩为 rar、zip 等格式」）。
+ */
+export async function build_boundary_zip(
+  base_name: string,
+  fields: Fields,
+  shp: ShpResult["shp"],
+): Promise<Uint8Array> {
+  shp.dbf = create_dbf(fields);
+  return shp.to_zip(base_name, base_name);
+}
+
 
 /** 把库抛出的英文/内部错误补充成可操作的提示 */
 export function friendlyError(error: unknown): string {

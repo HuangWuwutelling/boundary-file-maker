@@ -1,16 +1,21 @@
-import { DEFAULT_ZONE, normalize_csv, parse_pair } from "./cells";
+import {
+  DEFAULT_ZONE,
+  normalize_csv,
+  parse_pair,
+  split_csv_blocks,
+} from "./cells.ts";
 import {
   cgcsToLonLat,
   isInsideChina,
   type LonLat,
   normalizeLonLat,
-} from "./geo";
+} from "./geo.ts";
 
 export type CoordinateMode = "lonlat" | "projected";
 
 export interface CsvParseResult {
-  /** 经纬度点，仅用于地图展示 */
-  points: LonLat[];
+  /** 每个互不相连区域一个环（CSV 里用空行分隔） */
+  rings: LonLat[][];
   mode: CoordinateMode | null;
   zone: number | null;
   error: string | null;
@@ -20,7 +25,7 @@ export interface CsvParseResult {
 }
 
 const EMPTY: CsvParseResult = {
-  points: [],
+  rings: [],
   mode: null,
   zone: null,
   error: null,
@@ -31,24 +36,36 @@ const EMPTY: CsvParseResult = {
 const intDigits = (value: number) =>
   Math.trunc(Math.abs(value)).toString().length;
 
+interface BlockResult {
+  ring: LonLat[];
+  mode: CoordinateMode | null;
+  zone: number | null;
+  error: string | null;
+  rowCount: number;
+  zoneInferred: boolean;
+}
+
 /**
- * 解析 CSV，产出用于地图展示的经纬度点。
- *
- * @param text 坐标文本
- * @param zone 坐标缺带号时使用的带号（来自界面的 DH）
+ * 解析一个坐标块（空行分隔的一段），产出用于地图展示的经纬度点。
  */
-export function parseCsvPoints(
-  text: string,
-  zone: number = DEFAULT_ZONE,
-): CsvParseResult {
+function parse_block(text: string, zone: number): BlockResult {
   const normalized = normalize_csv(text, zone);
   const lines = normalized.text
-    .replace(/^\uFEFF/, "")
+    .replace(/^﻿/, "")
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean);
 
-  if (lines.length === 0) return EMPTY;
+  if (lines.length === 0) {
+    return {
+      ring: [],
+      mode: null,
+      zone: null,
+      error: null,
+      rowCount: 0,
+      zoneInferred: normalized.zone_applied,
+    };
+  }
 
   const has_header = parse_pair(lines[0]) === null;
   const rows = has_header ? lines.slice(1) : lines;
@@ -100,11 +117,54 @@ export function parseCsvPoints(
   });
 
   return {
-    points,
+    ring: points,
     mode,
     zone: detected_zone,
     error,
     rowCount,
     zoneInferred: normalized.zone_applied,
+  };
+}
+
+/**
+ * 解析 CSV，产出用于地图展示的经纬度点。
+ *
+ * 同一个地块可能有几块互不相连的区域，用**空行**分隔，
+ * 每块解析成一个环。
+ *
+ * @param text 坐标文本
+ * @param zone 坐标缺带号时使用的带号（来自界面的 DH）
+ */
+export function parseCsvPoints(
+  text: string,
+  zone: number = DEFAULT_ZONE,
+): CsvParseResult {
+  const blocks = split_csv_blocks(text);
+  if (blocks.length === 0) return EMPTY;
+
+  const rings: LonLat[][] = [];
+  let mode: CoordinateMode | null = null;
+  let detected_zone: number | null = null;
+  let error: string | null = null;
+  let rowCount = 0;
+  let zoneInferred = false;
+
+  for (const block of blocks) {
+    const parsed = parse_block(block, zone);
+    if (parsed.ring.length > 0) rings.push(parsed.ring);
+    mode ??= parsed.mode;
+    detected_zone ??= parsed.zone;
+    error ??= parsed.error;
+    rowCount += parsed.rowCount;
+    zoneInferred ||= parsed.zoneInferred;
+  }
+
+  return {
+    rings,
+    mode,
+    zone: detected_zone,
+    error,
+    rowCount,
+    zoneInferred,
   };
 }

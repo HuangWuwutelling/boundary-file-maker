@@ -1,4 +1,12 @@
-export const STAGES = ["初步调查", "详细调查"] as const;
+export const STAGES = [
+  "初步调查",
+  "详细调查",
+  "风险评估",
+  "风险管控",
+  "修复",
+  "风险管控与修复",
+  "效果评估",
+] as const;
 export type Stage = (typeof STAGES)[number];
 
 /** 与 DBF 字段宽度一致（单位：UTF-8 字节） */
