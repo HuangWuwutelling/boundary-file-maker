@@ -4,16 +4,21 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import {
   type BoundaryFile,
+  create_dbf,
   files_to_shp,
-  make_boundary_zip,
 } from "@liuxspro/create-boundary";
 import type { Fields } from "@liuxspro/create-boundary";
+import {
+  cgcs_to_lonlat,
+  render_boundary_jpeg,
+  type Stage,
+  split_csv_blocks,
+  STAGES,
+  with_index,
+} from "@tools/shared";
+import { load_node_backend, read_shp_rings } from "./imagery-node.ts";
 
-// 库未导出 Stage 类型别名，从函数签名推导，随库契约自动同步
-type Stage = Parameters<typeof make_boundary_zip>[0];
 type InputFormat = "csv" | "kml" | "kmz";
-
-const STAGES = ["初步调查", "详细调查"] as const;
 
 /** 退出码：0 成功，1 数据/几何/读写失败，2 参数错误 */
 const EXIT_RUNTIME = 1;
@@ -56,7 +61,7 @@ const HELP =
                 --xzqmc <行政区名称> --xzqdm <行政区代码> [选项]
 
 根据地块边界文件生成 Shapefile 并打包为 ZIP。
-包装 @liuxspro/create-boundary 的 files_to_shp + make_boundary_zip。
+包装 @liuxspro/create-boundary 的 files_to_shp。
 
 参数:
   <file...>           边界文件路径，可传多个，合并为一个地块边界。
@@ -65,6 +70,8 @@ const HELP =
                              也可直接是数据。分隔符支持逗号、制表符、
                              分号、空格。X/Y 可为经纬度(小于 200，自动
                              投影) 或 CGCS2000 投影坐标(8 位含带号)。
+                             空行分隔的是同一地块里互不相连的区域，
+                             每块自成一个多边形。
                        .kml  WGS84 经纬度，支持 Polygon / MultiPolygon /
                              LineString / MultiLineString。
                        .kmz  KML 的 ZIP 压缩包（内含 .kml 文件）。
@@ -77,18 +84,36 @@ const HELP =
   --xzqdm <代码>       行政区代码 (XZQDM)
 
 选项:
-  -s, --stage <阶段>      调查阶段: 初步调查 | 详细调查 (默认: 初步调查)
+  -s, --stage <阶段>      调查阶段 (默认: 初步调查)
+                          初步调查 | 详细调查 | 风险评估 | 风险管控 |
+                          修复 | 风险管控与修复 | 风险管控效果评估 |
+                          修复效果评估 | 风险管控与修复效果评估
   -o, --output <文件>     输出 ZIP 路径 (默认: 与第一个输入文件同目录，
                           命名为 {阶段}{DKDM}.zip)
-  --ydmj <面积>           用地面积(m²)，须为正数；不填则按多边形自动计算
+  --ydmj <面积>           地块面积(m²)，须为正数；不填则按多边形自动计算
   --dh <带号>             带号，不填则按坐标自动计算；与坐标带号冲突时报错
   --scrq <日期>           生产日期，严格 YYYY-MM-DD，不填则默认今天
   --scdw <单位>           生产单位 (SCDW)
   --bz <备注>             备注 (BZ)
+  --jpg                   同时生成边界图片 JPG（卫星影像底图 + 红色边界），
+                          默认与 ZIP 同目录同名（{阶段}{DKDM}.jpg）
+  --jpg-out <文件>        指定 JPG 输出路径（隐含 --jpg）
   --json                  输出一行 JSON 供脚本消费
   --dry-run               只校验不写文件
   -v, --version           输出版本号
   -h, --help              显示帮助
+
+输出:
+  {阶段}{DKDM}.zip
+    └── {阶段}{DKDM}/          同名文件夹
+        ├── {阶段}{DKDM}.shp
+        ├── {阶段}{DKDM}.shx
+        ├── {阶段}{DKDM}.dbf
+        ├── {阶段}{DKDM}.prj
+        └── {阶段}{DKDM}.cpg
+
+  同一地块的多个不相连区域（CSV 里用空行分隔）会写进同一条记录的
+  多个 part，属性表仍然只有一行。
 
 退出码:
   0  成功
@@ -136,6 +161,8 @@ function parseCliArgs() {
       args: normalizeArgv(process.argv.slice(2)),
       options: {
         stage: { type: "string", short: "s" },
+        jpg: { type: "boolean" },
+        "jpg-out": { type: "string" },
         output: { type: "string", short: "o" },
         dkmc: { type: "string" },
         dkdm: { type: "string" },
@@ -425,6 +452,31 @@ interface LoadedFile {
   dir: string;
 }
 
+/**
+ * 把 CSV 文本按空行拆成多块，一块一个不相连的区域
+ *
+ * 核心库会把它��们合并成同一个 MultiPolygon —— 最终 shp 里是
+ * 同一条记录的多个 part，属性表只有一行。
+ */
+function pushCsvBlocks(
+  loaded: LoadedFile[],
+  text: string,
+  name: string,
+  dir: string,
+): void {
+  checkCsvColumns(text, name);
+  const blocks = split_csv_blocks(text);
+  blocks.forEach((block, index) => {
+    loaded.push({
+      file: {
+        name: blocks.length > 1 ? with_index(name, index) : name,
+        content: block,
+      },
+      dir,
+    });
+  });
+}
+
 async function loadFiles(sourceArgs: string[]): Promise<LoadedFile[]> {
   const loaded: LoadedFile[] = [];
 
@@ -437,8 +489,11 @@ async function loadFiles(sourceArgs: string[]): Promise<LoadedFile[]> {
         loaded.push({ file: { name, content: bytes }, dir: process.cwd() });
       } else {
         const text = decodeText(bytes);
-        if (format === "csv") checkCsvColumns(text, name);
-        loaded.push({ file: { name, content: text }, dir: process.cwd() });
+        if (format === "csv") {
+          pushCsvBlocks(loaded, text, name, process.cwd());
+        } else {
+          loaded.push({ file: { name, content: text }, dir: process.cwd() });
+        }
       }
       continue;
     }
@@ -460,11 +515,41 @@ async function loadFiles(sourceArgs: string[]): Promise<LoadedFile[]> {
     }
 
     const text = decodeText(buffer);
-    if (format === "csv") checkCsvColumns(text, arg);
-    loaded.push({ file: { name: arg, content: text }, dir: path.dirname(arg) });
+    if (format === "csv") {
+      pushCsvBlocks(loaded, text, arg, path.dirname(arg));
+    } else {
+      loaded.push({ file: { name: arg, content: text }, dir: path.dirname(arg) });
+    }
   }
 
   return loaded;
+}
+
+/**
+ * 生成边界图片（卫星影像底图 + 红色边界）
+ *
+ * 顶点从 .shp 里读（投影坐标），再反算成经纬度用于取卫星影像瓦片。
+ */
+async function renderJpg(
+  shpBytes: Uint8Array,
+  label: string,
+  output: string,
+): Promise<number> {
+  const rings = read_shp_rings(shpBytes).map((ring) =>
+    ring.map((point) => {
+      const [lon, lat] = cgcs_to_lonlat(point.x, point.y);
+      return { lon, lat };
+    }),
+  );
+  if (rings.length === 0) {
+    throw new Error("无法从边界文件读取顶点，生成边界图片失败");
+  }
+
+  const backend = await load_node_backend();
+  const data = await render_boundary_jpeg(backend, { rings, label });
+  await mkdir(path.dirname(output), { recursive: true });
+  await writeFile(output, data);
+  return data.byteLength;
 }
 
 interface Report {
@@ -473,6 +558,8 @@ interface Report {
   dh: number;
   output: string;
   bytes: number;
+  jpg: string | null;
+  jpgBytes: number;
   dryRun: boolean;
   warnings: string[];
 }
@@ -492,6 +579,8 @@ function report(
       dh: result.dh,
       output: result.output,
       bytes: result.bytes,
+      jpg: result.jpg,
+      jpg_bytes: result.jpgBytes,
       warnings: result.warnings,
     }));
     return;
@@ -511,6 +600,9 @@ function report(
     return;
   }
   console.log(`已生成: ${result.output} (${result.bytes} 字节)`);
+  if (result.jpg) {
+    console.log(`已生成: ${result.jpg} (${result.jpgBytes} 字节)`);
+  }
 }
 
 async function main(): Promise<void> {
@@ -612,16 +704,20 @@ async function main(): Promise<void> {
     BZ: fieldsBase.BZ === "" ? null : fieldsBase.BZ,
   };
 
+  // 同名文件夹内套 Shapefile 五件套（污染地块系统要求：
+  // 「将 shp 矢量文件存放在文件夹中，文件夹命名=所处阶段+地块编码，
+  //  然后将该文件夹压缩为 rar、zip 等格式」）
+  const baseName = `${stage}${fields.DKDM}`;
   let data: Uint8Array;
   try {
-    data = await make_boundary_zip(stage, fields, shp);
+    shp.dbf = create_dbf(fields);
+    data = await shp.to_zip(baseName, baseName);
   } catch (err) {
     throw new Error(`生成边界文件失败: ${errorMessage(err)}`);
   }
 
   const defaultDir = loaded[0]?.dir ?? process.cwd();
-  const output = values.output ??
-    path.join(defaultDir, `${stage}${fields.DKDM}.zip`);
+  const output = values.output ?? path.join(defaultDir, `${baseName}.zip`);
   const dryRun = values["dry-run"] === true;
 
   if (!dryRun) {
@@ -633,6 +729,23 @@ async function main(): Promise<void> {
     }
   }
 
+  // 边界图片：卫星影像底图 + 红色边界
+  const wantJpg = values.jpg === true || values["jpg-out"] !== undefined;
+  const jpgOutput = values["jpg-out"] ??
+    path.join(path.dirname(output), `${baseName}.jpg`);
+  let jpgBytes = 0;
+  if (wantJpg && !dryRun) {
+    try {
+      jpgBytes = await renderJpg(
+        shp.shp,
+        `${stage} ${fields.DKDM}`,
+        jpgOutput,
+      );
+    } catch (err) {
+      throw new Error(`生成边界图片失败: ${errorMessage(err)}`);
+    }
+  }
+
   report(
     {
       stage,
@@ -640,6 +753,8 @@ async function main(): Promise<void> {
       dh: DH,
       output,
       bytes: data.byteLength,
+      jpg: wantJpg && !dryRun ? jpgOutput : null,
+      jpgBytes,
       dryRun,
       warnings: [],
     },

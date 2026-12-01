@@ -1,9 +1,5 @@
-import {
-  DEFAULT_ZONE,
-  normalize_csv,
-  parse_pair,
-  split_csv_blocks,
-} from "./cells.ts";
+import { DEFAULT_ZONE, normalize_csv, parse_pair } from "./cells.ts";
+import { split_csv_blocks } from "@tools/shared";
 import {
   cgcsToLonLat,
   isInsideChina,

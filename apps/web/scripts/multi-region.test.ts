@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { split_csv_blocks } from "../src/lib/cells.ts";
+import { split_csv_blocks } from "@tools/shared";
 import { preview_source } from "../src/lib/preview.ts";
 import { expand_sources } from "../src/lib/boundary.ts";
 import { files_to_shp } from "@jsr/liuxspro__create-boundary";

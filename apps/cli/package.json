@@ -1,14 +1,14 @@
 {
-  "name": "@liuxspro/create-boundary-cli",
+  "name": "@boundary-file-maker/cli",
   "version": "0.2.1",
-  "description": "生成地块调查边界 Shapefile ZIP 的命令行工具，包装 @liuxspro/create-boundary",
+  "description": "生成地块调查边界 Shapefile ZIP 与边界图片 JPG 的命令行工具",
   "license": "ISC",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/liuxspro/tools.git",
+    "url": "git+https://github.com/HuangWuwutelling/boundary-file-maker.git",
     "directory": "apps/cli"
   },
-  "homepage": "https://tools.liuxs.pro/create-boundary/",
+  "homepage": "https://huangwuwutelling.github.io/boundary-file-maker/",
   "publishConfig": {
     "access": "public"
   },
@@ -36,6 +36,10 @@
     "test": "pnpm run build && node --test tests/cli.test.ts",
     "prepack": "pnpm run typecheck && pnpm run build",
     "start": "node dist/cli.js"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "^1.2.1",
+    "@tools/shared": "workspace:*"
   },
   "devDependencies": {
     "@liuxspro/create-boundary": "jsr:^0.4.0",

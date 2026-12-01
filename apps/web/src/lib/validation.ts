@@ -1,14 +1,6 @@
-export const STAGES = [
-  "初步调查",
-  "详细调查",
-  "风险评估",
-  "风险管控",
-  "修复",
-  "风险管控与修复",
-  "风险管控效果评估",
-  "修复效果评估",
-  "风险管控与修复效果评估",
-] as const;
+import { STAGES } from "@tools/shared";
+
+export { STAGES };
 export type Stage = (typeof STAGES)[number];
 
 /** 地块面积的取值方式：按几何自动算，还是手工填 */

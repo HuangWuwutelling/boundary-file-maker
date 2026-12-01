@@ -10,7 +10,7 @@ import {
   TILE_SIZE,
   viewport_for,
   type BBox,
-} from "../src/lib/imagery.ts";
+} from "./imagery.ts";
 
 const PARCEL: BBox = {
   minLon: 118.7448,

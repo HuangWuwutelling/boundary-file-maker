@@ -11,7 +11,8 @@
     "build": "pnpm --filter @tools/web build",
     "check": "pnpm --filter @tools/web check",
     "web:test": "pnpm --filter @tools/web test",
-    "cli:build": "pnpm --filter @liuxspro/create-boundary-cli build",
-    "cli:test": "pnpm --filter @liuxspro/create-boundary-cli test"
+    "shared:test": "pnpm --filter @tools/shared test",
+    "cli:build": "pnpm --filter @boundary-file-maker/cli build",
+    "cli:test": "pnpm --filter @boundary-file-maker/cli test"
   }
 }

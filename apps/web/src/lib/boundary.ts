@@ -6,7 +6,8 @@ import {
   get_kml_from_kmz,
   kml_to_shp,
 } from "@jsr/liuxspro__create-boundary";
-import { DEFAULT_ZONE, normalize_csv, split_csv_blocks } from "./cells.ts";
+import { DEFAULT_ZONE, normalize_csv } from "./cells.ts";
+import { split_csv_blocks, with_index } from "@tools/shared";
 
 export {
   csv_to_shp,
@@ -23,17 +24,6 @@ export interface SourceInput {
   name: string;
   content: string;
   format: "csv" | "kml";
-}
-
-/**
- * 在扩展名前加上序号：`地块.csv` → `地块_2.csv`
- *
- * 核心库靠扩展名判断解析方式，序号必须留在扩展名之前。
- */
-function with_index(name: string, index: number): string {
-  const dot = name.lastIndexOf(".");
-  if (dot <= 0) return `${name}_${index + 1}`;
-  return `${name.slice(0, dot)}_${index + 1}${name.slice(dot)}`;
 }
 
 /**

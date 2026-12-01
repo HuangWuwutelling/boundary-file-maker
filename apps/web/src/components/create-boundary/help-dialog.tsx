@@ -18,7 +18,42 @@ const CSV_PROJECTED = `编号,X,Y
 3,39547399.598,3798062.844
 4,39547381.907,3797655.744`;
 
+/** 同一个地块分两块，中间用空行隔开 */
+const CSV_MULTI = `编号,X,Y
+1,39547228.491,3797916.479
+2,39547246.449,3798076.324
+3,39547399.598,3798062.844
+
+1,39546228.491,3797716.479
+2,39546246.449,3797876.324
+3,39546399.598,3797862.844`;
+
 const SURVEY_SYSTEM_URL = "http://114.251.10.109/page/landuserlogin.html";
+
+const STAGES = [
+  "初步调查",
+  "详细调查",
+  "风险评估",
+  "风险管控",
+  "修复",
+  "风险管控与修复",
+  "风险管控效果评估",
+  "修复效果评估",
+  "风险管控与修复效果评估",
+];
+
+/** 界面字段 → DBF 字段代码 */
+const FIELD_CODES: ReadonlyArray<readonly [string, string]> = [
+  ["地块名称", "DKMC"],
+  ["地块代码", "DKDM"],
+  ["行政区名称", "XZQMC"],
+  ["行政区代码", "XZQDM"],
+  ["地块面积", "YDMJ"],
+  ["带号", "DH"],
+  ["生产日期", "SCRQ"],
+  ["生产单位", "SCDW"],
+  ["备注", "BZ"],
+];
 
 export function HelpButton() {
   const [open, setOpen] = useState(false);
@@ -163,21 +198,62 @@ export function HelpDialog({ open, onClose }: HelpDialogProps) {
             <Code>{CSV_PROJECTED}</Code>
           </Section>
 
-          <Section title="地块信息">
+          <Section title="互不相连的多块区域">
             <p>
-              <Text text="地块名称、地块代码、行政区名称、行政区代码为必填项。" />
+              <Text text="同一个地块可能有几块互不相连的区域。CSV 里用 `空行` 把它们隔开，每块单独成一块。" />
             </p>
             <p>
-              <Text text="用地面积和带号留空时，按合并后的多边形自动计算。" />
+              <Text text="KML 不需要标记，每个 `Polygon` 要素自成一块；也可以一个区域一个文件，多选一起传。" />
+            </p>
+            <p>
+              <Text text="最终 shp 里仍然是 `同一条记录的多个 part`，属性表只有一行，不会拆成多行。" />
+            </p>
+            <Code>{CSV_MULTI}</Code>
+          </Section>
+
+          <Section title="地块信息">
+            <p>
+              <Text text="地块名称、地块代码、行政区名称、行政区代码为必填项。带号留空时按坐标自动计算。" />
+            </p>
+            <p>
+              <Text text="`地块面积`可切换「自动计算」与「填入」。选填入时必须填正数，输入框下方会显示与自动计算值的 `差值和百分比`，不一致时是橙色提示 —— 方便核对面积来源。" />
+            </p>
+            <p className="pt-1 font-medium text-foreground">
+              字段与 DBF 字段代码的对应关系
+            </p>
+            <ul className="grid grid-cols-2 gap-x-3 gap-y-0.5">
+              {FIELD_CODES.map(([label, code]) => (
+                <li key={code} className="flex items-baseline gap-1.5">
+                  <span>{label}</span>
+                  <span className="font-mono text-[10px] text-foreground/70">
+                    {code}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Section>
+
+          <Section title="调查阶段">
+            <p>
+              <Text text="共 9 个阶段，不带方案序号：" />
+            </p>
+            <p className="font-mono text-[11px] text-foreground/80">
+              {STAGES.join(" · ")}
             </p>
           </Section>
 
           <Section title="输出文件">
             <p>
-              <Text text="生成 `阶段+地块代码.zip`，内含 CGCS2000 3 度带投影的 Shapefile 五件套（`.shp` `.shx` `.dbf` `.prj` `.cpg`）。所有数据只在本机浏览器中处理，不会上传。" />
+              <Text text="生成 `阶段+地块代码.zip`：同名文件夹内含 CGCS2000 3 度带投影的 Shapefile 五件套（`.shp` `.shx` `.dbf` `.prj` `.cpg`）。" />
             </p>
             <p>
-              <Text text="生成时可选择保存位置；浏览器不支持时直接下载到默认目录。" />
+              <Text text="同时生成同名的 `阶段+地块代码.jpg`：卫星影像底图 + `红色`边界，左上角标注阶段与地块代码，右上角指北针，左下角米制比例尺。" />
+            </p>
+            <p>
+              <Text text="生成时优先让你选一个文件夹把两个文件一起写进去；浏览器不支持时逐个「另存为」，再不行就下载到默认目录。" />
+            </p>
+            <p>
+              <Text text="`坐标数据只在本机浏览器中处理，不会上传`。唯一联网的是生成 JPG 时拉取卫星影像瓦片；拉不到时矢量文件照常生成，只是 JPG 出不来。" />
             </p>
           </Section>
 

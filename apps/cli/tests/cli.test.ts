@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import JSZip from "jszip";
 
@@ -78,6 +79,31 @@ async function loadZip(zipPath: string): Promise<JSZip> {
 async function readZipEntries(zipPath: string): Promise<string[]> {
   const zip = await loadZip(zipPath);
   return Object.keys(zip.files).filter((name) => !zip.files[name].dir).sort();
+}
+
+/** 读 JPEG 的宽高（只看 SOF 段） */
+function readJpegSize(path: string): { width: number; height: number } {
+  const bytes = readFileSync(path);
+  let offset = 2;
+  while (offset < bytes.length) {
+    if (bytes[offset] !== 0xff) {
+      offset += 1;
+      continue;
+    }
+    const marker = bytes[offset + 1];
+    if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
+      return {
+        height: bytes.readUInt16BE(offset + 5),
+        width: bytes.readUInt16BE(offset + 7),
+      };
+    }
+    if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+      offset += 2;
+      continue;
+    }
+    offset += 2 + bytes.readUInt16BE(offset + 2);
+  }
+  throw new Error("不是有效的 JPEG");
 }
 
 /** 读取 SHP 的记录数（由 SHX 推导）与第一条记录的 NumParts */
@@ -200,11 +226,11 @@ test("投影坐标（X 列在前）：自动计算带号与面积", async () => 
   assert.equal(values.XZQMC, "示例区");
   assert.equal(values.XZQDM, "320000");
   assert.deepEqual(await readZipEntries(out), [
-    "初步调查102.cpg",
-    "初步调查102.dbf",
-    "初步调查102.prj",
-    "初步调查102.shp",
-    "初步调查102.shx",
+    "初步调查102/初步调查102.cpg",
+    "初步调查102/初步调查102.dbf",
+    "初步调查102/初步调查102.prj",
+    "初步调查102/初步调查102.shp",
+    "初步调查102/初步调查102.shx",
   ]);
 });
 
@@ -277,11 +303,11 @@ test("--ydmj / --dh 覆盖自动计算值，且不再提示自动计算", async 
   assert.equal(values.YDMJ, "129068.42");
   assert.equal(values.DH, "39");
   assert.deepEqual(await readZipEntries(out), [
-    "详细调查003.cpg",
-    "详细调查003.dbf",
-    "详细调查003.prj",
-    "详细调查003.shp",
-    "详细调查003.shx",
+    "详细调查003/详细调查003.cpg",
+    "详细调查003/详细调查003.dbf",
+    "详细调查003/详细调查003.prj",
+    "详细调查003/详细调查003.shp",
+    "详细调查003/详细调查003.shx",
   ]);
 });
 
@@ -356,13 +382,144 @@ test("未指定 -o 时默认输出到输入文件所在目录", async () => {
   assert.deepEqual(
     await readZipEntries(path.join(workdir, "详细调查007.zip")),
     [
-      "详细调查007.cpg",
-      "详细调查007.dbf",
-      "详细调查007.prj",
-      "详细调查007.shp",
-      "详细调查007.shx",
+      "详细调查007/详细调查007.cpg",
+      "详细调查007/详细调查007.dbf",
+      "详细调查007/详细调查007.prj",
+      "详细调查007/详细调查007.shp",
+      "详细调查007/详细调查007.shx",
     ],
   );
+});
+
+test("ZIP 内是同名文件夹，五件套都在里面", async () => {
+  const out = path.join(workdir, "nested.zip");
+  const result = await runCli([
+    CSV_PROJ_X_FIRST,
+    ...BASE_ARGS,
+    "--dkdm",
+    "401",
+    "-o",
+    out,
+  ]);
+  assert.equal(result.code, 0, result.stderr);
+
+  const zip = await loadZip(out);
+  const names = Object.keys(zip.files).sort();
+  assert.deepEqual(names, [
+    "初步调查401/",
+    "初步调查401/初步调查401.cpg",
+    "初步调查401/初步调查401.dbf",
+    "初步调查401/初步调查401.prj",
+    "初步调查401/初步调查401.shp",
+    "初步调查401/初步调查401.shx",
+  ]);
+});
+
+test("九个调查阶段都可用，文件名带上阶段", async () => {
+  for (const stage of [
+    "初步调查",
+    "详细调查",
+    "风险评估",
+    "风险管控",
+    "修复",
+    "风险管控与修复",
+    "风险管控效果评估",
+    "修复效果评估",
+    "风险管控与修复效果评估",
+  ]) {
+    const out = path.join(workdir, `stage-${stage}.zip`);
+    const result = await runCli([
+      CSV_PROJ_X_FIRST,
+      ...BASE_ARGS,
+      "--dkdm",
+      "402",
+      "--stage",
+      stage,
+      "-o",
+      out,
+    ]);
+    assert.equal(result.code, 0, `${stage}: ${result.stderr}`);
+    const values = await readDbfRecord(out);
+    assert.equal(values.DKDM, "402");
+    const entries = await readZipEntries(out);
+    assert.ok(
+      entries.includes(`${stage}402/${stage}402.shp`),
+      `${stage} 的文件应在 ${stage}402/ 下，实际: ${entries.join(", ")}`,
+    );
+  }
+});
+
+test("CSV 用空行分隔多块区域：一条记录、多个 part", async () => {
+  const csv = path.join(workdir, "multi-region.csv");
+  await writeFile(
+    csv,
+    `编号,X,Y
+1,39547228.491,3797916.479
+2,39547246.449,3798076.324
+3,39547399.598,3798062.844
+4,39547381.907,3797655.744
+
+1,39546228.491,3797716.479
+2,39546246.449,3797876.324
+3,39546399.598,3797862.844
+4,39546381.907,3797655.744
+`,
+    "utf8",
+  );
+
+  const out = path.join(workdir, "multi-region.zip");
+  const result = await runCli([
+    csv,
+    ...BASE_ARGS,
+    "--dkdm",
+    "403",
+    "-o",
+    out,
+  ]);
+  assert.equal(result.code, 0, result.stderr);
+
+  const shape = await readShpShape(out);
+  assert.equal(shape.records, 1, "多块区域仍然只有一条记录");
+  assert.equal(shape.parts, 2, "两块区域应是同一条记录的两个 part");
+});
+
+test("--jpg 生成边界图片，默认与 ZIP 同目录同名", async () => {
+  const out = path.join(workdir, "with-jpg.zip");
+  const result = await runCli([
+    CSV_PROJ_X_FIRST,
+    ...BASE_ARGS,
+    "--dkdm",
+    "501",
+    "-o",
+    out,
+    "--jpg",
+  ]);
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stdout, /已生成: .*初步调查501\.jpg/);
+
+  const jpg = path.join(workdir, "初步调查501.jpg");
+  const info = await stat(jpg);
+  assert.ok(info.size > 1000, `JPG 太小: ${info.size} 字节`);
+  assert.deepEqual(readJpegSize(jpg), { width: 1200, height: 900 });
+});
+
+test("--jpg-out 指定图片输出路径", async () => {
+  const out = path.join(workdir, "jpg-out.zip");
+  const jpg = path.join(workdir, "custom-name.jpg");
+  const result = await runCli([
+    CSV_PROJ_X_FIRST,
+    ...BASE_ARGS,
+    "--dkdm",
+    "502",
+    "-o",
+    out,
+    "--jpg-out",
+    jpg,
+  ]);
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stdout, /已生成: .*custom-name\.jpg/);
+  const info = await stat(jpg);
+  assert.ok(info.size > 1000);
 });
 
 test("以 - 从标准输入读取 CSV", async () => {
@@ -527,11 +684,11 @@ test("KML：自动投影并计算带号与面积", async () => {
   assert.equal(values.DH, "39");
   assert.equal(values.YDMJ, "130241.50");
   assert.deepEqual(await readZipEntries(out), [
-    "初步调查301.cpg",
-    "初步调查301.dbf",
-    "初步调查301.prj",
-    "初步调查301.shp",
-    "初步调查301.shx",
+    "初步调查301/初步调查301.cpg",
+    "初步调查301/初步调查301.dbf",
+    "初步调查301/初步调查301.prj",
+    "初步调查301/初步调查301.shp",
+    "初步调查301/初步调查301.shx",
   ]);
 });
 

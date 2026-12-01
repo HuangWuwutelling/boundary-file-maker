@@ -5,6 +5,8 @@ export default defineConfig({
   // 目标是 Node CLI。rolldown 在 format 非 cjs 时默认 platform 为 browser，
   // 会导致 node: 内置模块解析失败并告警，显式声明 node 平台
   platform: "node",
+  // 原生模块（含 .node 二进制）不能被打包，运行时从 node_modules 加载
+  external: ["@napi-rs/canvas"],
   output: {
     file: "dist/cli.js",
     format: "esm",

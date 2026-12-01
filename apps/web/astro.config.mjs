@@ -19,7 +19,9 @@ export default defineConfig({
     // MapLibre 的 worker 通过 import.meta.url 定位，
     // 预构建会重写该路径导致 dev 下 worker 加载失败。
     optimizeDeps: {
-      exclude: ["maplibre-gl"],
+      // maplibre-gl 的 worker 用 import.meta.url 定位，预构建会重写路径；
+      // @tools/shared 是工作区里的 TS 源码，预构建也不处理
+      exclude: ["maplibre-gl", "@tools/shared"],
     },
     worker: {
       format: "es",

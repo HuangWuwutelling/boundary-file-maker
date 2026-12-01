@@ -2,6 +2,7 @@
 import Base from "@/layouts/base.astro";
 import Tool from "@/components/create-boundary/tool";
 import { HelpButton } from "@/components/create-boundary/help-dialog";
+import { SITE } from "@/lib/site";
 ---
 
 <Base title="地块边界文件制作">
@@ -20,7 +21,7 @@ import { HelpButton } from "@/components/create-boundary/help-dialog";
         <div class="flex shrink-0 items-center gap-4">
           <HelpButton client:load />
           <a
-            href="https://www.npmjs.com/package/@liuxspro/create-boundary-cli"
+            href={`${SITE.repo}/tree/main/apps/cli`}
             target="_blank"
             rel="noreferrer"
             class="text-xs text-muted-foreground transition-colors hover:text-foreground"
