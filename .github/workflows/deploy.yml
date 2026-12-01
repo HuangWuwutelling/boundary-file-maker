@@ -50,3 +50,7 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          # 仓库还没开过 Pages 时，由这一步自动开通（等价于
+          # Settings → Pages → Source 选 GitHub Actions）
+          enablement: true
