@@ -11,7 +11,7 @@
     "命令行传参时请加 MSYS_NO_PATHCONV=1，或者直接改这个文件。"
   ],
   "name": "地块边界文件制作",
-  "site": "https://example.github.io",
-  "base": "/",
-  "repo": "https://github.com/liuxspro/tools"
+  "site": "https://huangwuwutelling.github.io",
+  "base": "/boundary-file-maker/",
+  "repo": "https://github.com/HuangWuwutelling/boundary-file-maker"
 }
