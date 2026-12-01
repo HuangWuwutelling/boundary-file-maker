@@ -24,6 +24,8 @@ function closedRing(points: LonLat[]): LonLat[] {
 
 interface MapPreviewProps {
   polygons: Rings[];
+  /** 地块中心点，标在地图上；导出的 JPG 里不画这个点 */
+  center: LonLat | null;
   fitToken: number;
 }
 
@@ -31,7 +33,7 @@ function collect_points(polygons: Rings[]): LonLat[] {
   return polygons.flatMap((rings) => rings.flat());
 }
 
-export function MapPreview({ polygons, fitToken }: MapPreviewProps) {
+export function MapPreview({ polygons, center, fitToken }: MapPreviewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const [ready, setReady] = useState(false);
@@ -95,6 +97,21 @@ export function MapPreview({ polygons, fitToken }: MapPreviewProps) {
           source: "boundary",
           paint: { "line-color": "#dc2626", "line-width": 2 },
         });
+
+        // 中心点：只标在地图上，导出的 JPG 不画
+        map.addSource("center", { type: "geojson", data: EMPTY_COLLECTION });
+        map.addLayer({
+          id: "center-point",
+          type: "circle",
+          source: "center",
+          paint: {
+            "circle-radius": 6,
+            "circle-color": "#2563eb",
+            "circle-stroke-width": 2,
+            "circle-stroke-color": "#ffffff",
+          },
+        });
+
         map.resize();
         setReady(true);
       });
@@ -122,6 +139,21 @@ export function MapPreview({ polygons, fitToken }: MapPreviewProps) {
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready) return;
+
+    // 中心点标记
+    const centerSource = map.getSource("center") as GeoJSONSource | undefined;
+    if (centerSource) {
+      centerSource.setData({
+        type: "FeatureCollection",
+        features: center
+          ? [{
+            type: "Feature",
+            properties: {},
+            geometry: { type: "Point", coordinates: center },
+          }]
+          : [],
+      } as unknown as SourceData);
+    }
 
     const source = map.getSource("boundary") as GeoJSONSource | undefined;
     if (!source) return;
@@ -174,7 +206,7 @@ export function MapPreview({ polygons, fitToken }: MapPreviewProps) {
         { padding: 64, duration: 600, maxZoom: 18 },
       );
     }
-  }, [polygons, ready, fitToken]);
+  }, [polygons, ready, fitToken, center]);
 
   return <div ref={containerRef} className="h-full w-full" />;
 }

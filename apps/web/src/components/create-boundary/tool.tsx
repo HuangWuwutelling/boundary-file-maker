@@ -939,7 +939,11 @@ export default function Tool() {
           className="order-4 min-h-0 lg:order-0 lg:col-start-3 lg:row-span-2 lg:row-start-1 lg:h-full"
         >
           <div className="relative h-80 overflow-hidden rounded-xl border border-border/80 bg-muted sm:h-100 lg:h-full">
-            <MapPreview polygons={preview.polygons} fitToken={fitToken} />
+            <MapPreview
+              polygons={preview.polygons}
+              center={preview.center}
+              fitToken={fitToken}
+            />
 
             <div className="pointer-events-none absolute left-3 top-3">
               <span className="inline-block whitespace-nowrap rounded-md border bg-background px-2 py-1 text-xs font-medium">
