@@ -1,14 +1,22 @@
-# tools.liuxs.pro
+# 地块边界文件制作
 
-工具箱站点（pnpm workspace）。
+污染地块（土壤污染状况调查）边界文件生成工具。上游 fork 自
+[`liuxspro/tools`](https://github.com/liuxspro/tools)，按
+《边界文件要求说明》V3.0（环办土壤函〔2020〕176 号 附件 3）做了调整。
 
-## 应用
+**纯静态、纯本地浏览器处理** —— 坐标数据不上传任何服务器（唯一联网项是
+生成边界图片时拉取卫星影像瓦片）。
 
-- `apps/web`：Astro + React 静态站点，路由：
-  - `/` 工具列表
-  - `/create-boundary/` 地块边界生成器（CSV / KML / KMZ → CGCS2000 Shapefile ZIP，支持多文件合并，全部在浏览器内完成）
-- `apps/cli`：命令行工具 `@liuxspro/create-boundary-cli`（发布到 npm），同一套核心库，
-  用于批量/脚本化生成边界 ZIP
+## 功能
+
+- 输入 CSV / KML / KMZ 坐标，输出 **CGCS2000 Shapefile ZIP**
+  - ZIP 内套同名文件夹（`<阶段><地块编码>/`），五件套 shp / shx / dbf / prj / cpg
+  - DBF 字段名用字段代码（DKMC / DKDM / XZQDM / XZQMC / YDMJ / DH / SCRQ / SCDW / BZ）
+- 同时输出 **边界图片 JPG**：卫星影像底图 + 红色边界 + 标注 / 指北针 / 比例尺
+- 7 个调查阶段：初步调查、详细调查、风险评估、风险管控、修复、风险管控与修复、效果评估
+- 地图预览标出**地块中心点**（保证落在地块范围内；面积质心对凹形地块会落到地块外）
+- 同一个地块有**互不相连**的多块区域时，CSV 里用**空行**分隔；
+  最终 shp 里仍是同一条记录的多个 part（DBF 一行）
 
 ## 开发
 
@@ -16,19 +24,54 @@
 pnpm install
 pnpm dev          # http://localhost:4321/create-boundary/
 pnpm build        # 静态产物在 apps/web/dist
-pnpm check        # astro check（需 TypeScript 6）
-pnpm web:test     # Web 端单元测试（node --test）
-pnpm --filter @tools/web smoke
-
-pnpm cli:build    # 打包 CLI 到 apps/cli/dist/cli.js
-pnpm cli:test     # 构建后跑 CLI 端到端测试
+pnpm check        # astro check
+pnpm web:test     # 单元测试（node --test）
+pnpm cli:build    # 打包 CLI
+pnpm cli:test     # CLI 端到端测试
 ```
 
-## 说明
+> **Node 版本**：Astro 7 要求 `>= 22.23.4`。
 
-- 核心库 `@liuxspro/create-boundary` 通过 JSR 引入：Web 用 npm 兼容层
-  （`@jsr/liuxspro__create-boundary`），CLI 用 `jsr:` 协议，registry 配置见根目录 `.npmrc`。
-- 地图底图使用 Esri World Imagery，无需 key。
-- 站点根路径 `/` 是工具列表；具体工具在子路径下，如 `/create-boundary/`。
-- CLI 包名保持 `@liuxspro/create-boundary-cli`（已发布到 npm），Mono
-  仓库里按包名过滤：`pnpm --filter @liuxspro/create-boundary-cli <script>`。
+## 部署
+
+产物是纯静态文件，`pnpm build` 出来的 `apps/web/dist` 丢到任意静态托管即可。
+
+**部署地址与路径统一在 `apps/web/site.config.json` 里配置**：
+
+```json
+{
+  "name": "地块边界文件制作",
+  "site": "https://你的域名.cn",
+  "base": "/",
+  "repo": "https://github.com/你的用户名/你的仓库"
+}
+```
+
+- `base`：部署在子路径时填 `/子路径/`；用自定义域名或部署在根路径时留 `/`
+- GitHub Pages 项目页（`<用户名>.github.io/<仓库名>/`）要把 `base` 设成 `/<仓库名>/`
+
+### GitHub Pages
+
+仓库里已经带了 `.github/workflows/deploy.yml`：推 `main` → 自动构建 → 部署。
+在仓库 **Settings → Pages → Source** 选 **GitHub Actions** 即可。
+
+### 其他方式
+
+- **Vercel / Cloudflare Pages / Netlify**：直接连这个仓库就行（纯静态，零配置）
+- **本地 / 内网**：`pnpm build` 后把 `apps/web/dist` 拷到任意 web 服务器，
+  或直接双击 `dist/index.html` 打开
+
+## 与上游的差异
+
+| # | 项 | 上游 | 本仓库 |
+|---|---|---|---|
+| 1 | 调查阶段 | 2 个 | **7 个** |
+| 2 | ZIP 结构 | 五件套平铺 | **同名文件夹内套五件套** |
+| 3 | 中心点 | 面积质心（凹形地块会落到地块外） | **最大内接圆圆心，保证落在地块内** |
+| 4 | 中心点显示 | 无 | **地图预览上标出蓝点**，导出的 JPG 不含此点 |
+| 5 | 边界图片 | 无 | **新增**：卫星影像 + 红边 + 标注 / 指北针 / 比例尺 |
+| 6 | 多区域 | 单 CSV 多块会被连成自交环 | **CSV 空行分隔**，合并成同一记录的多个 part |
+| 7 | 保存流程 | 只有 ZIP | **两个文件一起保存**（优先选文件夹，其次逐个另存为，最后下载） |
+| 8 | 部署配置 | 硬编码 `tools.liuxs.pro` | **`site.config.json`**，`base` 路径正确前缀化 |
+
+核心库沿用上游的 [`@liuxspro/create-boundary`](https://jsr.io/@liuxspro/create-boundary)（JSR，ISC）。

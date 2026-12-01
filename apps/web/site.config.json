@@ -1,0 +1,17 @@
+{
+  "_说明": [
+    "站点信息与部署路径。改这个文件就能换部署位置，不用动代码。",
+    "site: 站点完整地址，如 https://你的域名.cn",
+    "base: 部署在子路径时填 /子路径/；用自定义域名或部署在根路径时留 /",
+    "GitHub Pages 项目页（<用户名>.github.io/<仓库名>/）要把 base 设成 /<仓库名>/",
+    "repo: 页面右上角 GitHub 链接指向的仓库",
+    "name: 站点名称，显示在标题栏与页脚",
+    "环境变量 SITE_URL / BASE_PATH 会覆盖 site 与 base（CI 部署时用）",
+    "注意：在 Git Bash 里给 BASE_PATH 赋 /xxx/ 这种值会被 MSYS 转成 Windows 路径，",
+    "命令行传参时请加 MSYS_NO_PATHCONV=1，或者直接改这个文件。"
+  ],
+  "name": "地块边界文件制作",
+  "site": "https://example.github.io",
+  "base": "/",
+  "repo": "https://github.com/liuxspro/tools"
+}

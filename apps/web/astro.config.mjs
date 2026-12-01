@@ -1,9 +1,18 @@
 import { defineConfig } from "astro/config";
 import react from "@astrojs/react";
 import tailwindcss from "@tailwindcss/vite";
+import { readFileSync } from "node:fs";
+
+// 站点地址与部署路径写在 site.config.json 里，改那个文件即可换部署位置。
+// 那个文件是唯一来源 —— CI 不用再传环境变量，避免两处配置打架。
+const siteConfig = JSON.parse(
+  readFileSync(new URL("./site.config.json", import.meta.url), "utf8"),
+);
 
 export default defineConfig({
-  site: "https://tools.liuxs.pro",
+  site: siteConfig.site,
+  base: siteConfig.base,
+  trailingSlash: "ignore",
   integrations: [react()],
   vite: {
     plugins: [tailwindcss()],

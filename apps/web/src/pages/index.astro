@@ -1,5 +1,6 @@
 ---
 import Base from "@/layouts/base.astro";
+import { SITE } from "@/lib/site";
 
 interface ToolItem {
   href: string;
@@ -11,7 +12,7 @@ interface ToolItem {
 
 const tools: ToolItem[] = [
   {
-    href: "/create-boundary/",
+    href: `${import.meta.env.BASE_URL}create-boundary/`,
     title: "地块边界文件制作",
     slug: "create-boundary",
     description:
@@ -22,23 +23,27 @@ const tools: ToolItem[] = [
 ---
 
 <Base
-  title="工具 · tools.liuxs.pro"
+  title={`工具 · ${SITE.name}`}
   description="一些自用的在线小工具：纯静态、无需账号，数据只在浏览器内处理。"
 >
   <div class="flex min-h-dvh flex-col">
     <header class="shrink-0 border-b border-border/80 bg-background">
       <div class="mx-auto flex h-14 w-full max-w-[1200px] items-center justify-between gap-4 px-4 sm:px-6">
-        <a href="/" class="flex min-w-0 items-center gap-2.5">
-          <img src="/favicon.svg" alt="" class="size-6" />
+        <a href={import.meta.env.BASE_URL} class="flex min-w-0 items-center gap-2.5">
+          <img
+            src={`${import.meta.env.BASE_URL}favicon.svg`}
+            alt=""
+            class="size-6"
+          />
           <div class="flex min-w-0 items-baseline gap-2">
             <span class="truncate text-sm font-semibold">工具箱</span>
             <span class="hidden font-mono text-[11px] text-muted-foreground sm:inline">
-              tools.liuxs.pro
+              {SITE.url.replace(/^https?:\/\//, "")}
             </span>
           </div>
         </a>
         <a
-          href="https://github.com/liuxspro/tools"
+          href={SITE.repo}
           target="_blank"
           rel="noreferrer"
           class="shrink-0 text-xs text-muted-foreground transition-colors hover:text-foreground"
