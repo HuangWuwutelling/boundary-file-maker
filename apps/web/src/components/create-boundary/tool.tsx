@@ -20,6 +20,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { MapPreview } from "./map-preview";
 import {
   byteLength,
+  compare_area,
   type FieldKey,
   type FormValues,
   type Stage,
@@ -61,6 +62,7 @@ const INITIAL_FORM: FormValues = {
   dkdm: "",
   xzqmc: "",
   xzqdm: "",
+  areaMode: "auto",
   ydmj: "",
   dh: "",
   scrq: "",
@@ -71,6 +73,7 @@ const INITIAL_FORM: FormValues = {
 const ID_FIELDS: Array<{
   key: FieldKey;
   label: string;
+  code: string;
   placeholder: string;
   limit: number;
   required?: boolean;
@@ -79,6 +82,7 @@ const ID_FIELDS: Array<{
   {
     key: "dkmc",
     label: "地块名称",
+    code: "DKMC",
     placeholder: "例如：某某地块",
     limit: 254,
     required: true,
@@ -87,6 +91,7 @@ const ID_FIELDS: Array<{
   {
     key: "dkdm",
     label: "地块代码",
+    code: "DKDM",
     placeholder: "例如：3401002026001",
     limit: 100,
     required: true,
@@ -95,6 +100,7 @@ const ID_FIELDS: Array<{
   {
     key: "xzqmc",
     label: "行政区名称",
+    code: "XZQMC",
     placeholder: "例如：某某县",
     limit: 100,
     required: true,
@@ -102,6 +108,7 @@ const ID_FIELDS: Array<{
   {
     key: "xzqdm",
     label: "行政区代码",
+    code: "XZQDM",
     placeholder: "12 位行政区代码",
     limit: 12,
     required: true,
@@ -112,6 +119,8 @@ interface FieldProps {
   id: string;
   label: string;
   required?: boolean;
+  /** DBF 字段代码，显示在标题旁，如 DKMC */
+  code?: string;
   /** 标题旁的附加元素（图标等） */
   labelAddon?: ReactNode;
   error?: string | null;
@@ -126,6 +135,7 @@ function Field(
     id,
     label,
     required,
+    code,
     labelAddon,
     error,
     hint,
@@ -138,10 +148,15 @@ function Field(
     <div className={cn("space-y-1.5", className)}>
       <div className="flex items-baseline justify-between gap-2">
         <div className="flex items-center gap-1">
-          <Label htmlFor={id} className={cn(error && "text-destructive")}>
+          <Label htmlFor={id} className={cn("whitespace-nowrap", error && "text-destructive")}>
             {label}
             {required && <span className="ml-0.5 text-destructive">*</span>}
           </Label>
+          {code && (
+            <span className="font-mono text-[11px] text-muted-foreground">
+              {code}
+            </span>
+          )}
           {labelAddon}
         </div>
         {hint && (
@@ -321,6 +336,41 @@ export default function Tool() {
     ? `${preview.center[0].toFixed(6)}, ${preview.center[1].toFixed(6)}`
     : null;
 
+  /** 填入面积与自动计算面积的差异 */
+  const areaNote = useMemo(() => {
+    if (form.areaMode !== "manual" || !shp) return null;
+    const manual = Number(form.ydmj);
+    if (!Number.isFinite(manual) || manual <= 0) {
+      return (
+        <p className="text-[11px] text-muted-foreground">
+          自动计算 {shp.YDMJ.toFixed(2)} m²
+        </p>
+      );
+    }
+    const { diff, percent } = compare_area(shp.YDMJ, manual);
+    const same = Math.abs(diff) < 0.005;
+    const sign = diff > 0 ? "+" : diff < 0 ? "-" : "";
+    return (
+      <div className="text-[11px] text-muted-foreground">
+        <p className="tabular-nums">
+          自动计算 {shp.YDMJ.toFixed(2)} m² ｜ 填入 {manual.toFixed(2)} m²
+        </p>
+        <p
+          className={cn(
+            "tabular-nums",
+            same ? "text-success" : "text-amber-700",
+          )}
+        >
+          {same
+            ? "与自动计算值一致"
+            : `差值 ${sign}${Math.abs(diff).toFixed(2)} m²（${
+              percent > 0 ? "+" : percent < 0 ? "-" : ""
+            }${Math.abs(percent).toFixed(2)}%）`}
+        </p>
+      </div>
+    );
+  }, [form.areaMode, form.ydmj, shp]);
+
   const copyCenter = async () => {
     if (!centerText) return;
     try {
@@ -430,7 +480,7 @@ export default function Tool() {
         DKDM: form.dkdm.trim(),
         XZQDM: form.xzqdm.trim(),
         XZQMC: form.xzqmc.trim(),
-        YDMJ: form.ydmj.trim() ? Number(form.ydmj) : shp.YDMJ,
+        YDMJ: form.areaMode === "manual" ? Number(form.ydmj) : shp.YDMJ,
         DH: form.dh.trim() ? Number(form.dh) : shp.DH,
         SCRQ: form.scrq ? new Date(`${form.scrq}T00:00:00`) : new Date(),
         SCDW: form.scdw.trim() || null,
@@ -735,6 +785,7 @@ export default function Tool() {
                 key={field.key}
                 id={`field-${field.key}`}
                 label={field.label}
+                code={field.code}
                 required={field.required}
                 error={showError(field.key)}
                 hint={byteHint(field.key, field.limit, field.key === "xzqdm")}
@@ -753,30 +804,65 @@ export default function Tool() {
 
             <Field
               id="field-ydmj"
-              label="用地面积（m²）"
+              label="地块面积"
+              code="YDMJ"
+              required
               error={showError("ydmj")}
-              note={shp && !form.ydmj.trim()
-                ? (
-                  <p className="text-[11px] text-muted-foreground">
-                    留空自动计算：{shp.YDMJ} m²
-                  </p>
-                )
-                : null}
+              className="sm:col-span-2"
+              labelAddon={
+                <div className="inline-flex shrink-0 rounded-md bg-muted p-0.5 text-[11px]">
+                  {(
+                    [
+                      ["auto", "自动计算"],
+                      ["manual", "填入"],
+                    ] as const
+                  ).map(([value, text]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={form.areaMode === value}
+                      onClick={() => setField("areaMode", value)}
+                      className={cn(
+                        "whitespace-nowrap rounded px-2 py-0.5 transition-colors",
+                        form.areaMode === value
+                          ? "bg-background font-medium text-foreground shadow-sm"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {text}
+                    </button>
+                  ))}
+                </div>
+              }
+              note={areaNote}
             >
-              <Input
-                id="field-ydmj"
-                inputMode="decimal"
-                value={form.ydmj}
-                placeholder={shp ? `自动 ${shp.YDMJ}` : "留空自动计算"}
-                aria-invalid={showError("ydmj") ? true : undefined}
-                onChange={(event) => setField("ydmj", event.target.value)}
-                onBlur={() => touch("ydmj")}
-              />
+              {form.areaMode === "auto"
+                ? (
+                  <Input
+                    id="field-ydmj"
+                    readOnly
+                    value={shp ? shp.YDMJ.toFixed(2) : ""}
+                    placeholder={shp ? "" : "载入坐标后自动计算"}
+                    className="bg-muted/60 tabular-nums"
+                  />
+                )
+                : (
+                  <Input
+                    id="field-ydmj"
+                    inputMode="decimal"
+                    value={form.ydmj}
+                    placeholder={shp ? `自动计算 ${shp.YDMJ}` : "填写地块面积"}
+                    aria-invalid={showError("ydmj") ? true : undefined}
+                    onChange={(event) => setField("ydmj", event.target.value)}
+                    onBlur={() => touch("ydmj")}
+                  />
+                )}
             </Field>
 
             <Field
               id="field-dh"
               label="带号"
+              code="DH"
               labelAddon={preview.zoneInferred
                 ? (
                   <Tooltip
@@ -813,7 +899,7 @@ export default function Tool() {
               />
             </Field>
 
-            <Field id="field-scrq" label="生产日期">
+            <Field id="field-scrq" label="生产日期" code="SCRQ">
               <Input
                 id="field-scrq"
                 type="date"
@@ -826,6 +912,7 @@ export default function Tool() {
             <Field
               id="field-scdw"
               label="生产单位"
+              code="SCDW"
               error={showError("scdw")}
               hint={byteHint("scdw", 254)}
             >
@@ -842,9 +929,9 @@ export default function Tool() {
             <Field
               id="field-bz"
               label="备注"
+              code="BZ"
               error={showError("bz")}
               hint={byteHint("bz", 254)}
-              className="sm:col-span-2"
             >
               <Textarea
                 id="field-bz"

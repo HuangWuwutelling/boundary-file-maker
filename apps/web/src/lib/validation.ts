@@ -5,9 +5,14 @@ export const STAGES = [
   "风险管控",
   "修复",
   "风险管控与修复",
-  "效果评估",
+  "风险管控效果评估",
+  "修复效果评估",
+  "风险管控与修复效果评估",
 ] as const;
 export type Stage = (typeof STAGES)[number];
+
+/** 地块面积的取值方式：按几何自动算，还是手工填 */
+export type AreaMode = "auto" | "manual";
 
 /** 与 DBF 字段宽度一致（单位：UTF-8 字节） */
 export const TEXT_LIMITS = {
@@ -25,11 +30,35 @@ export interface FormValues {
   dkdm: string;
   xzqmc: string;
   xzqdm: string;
+  /** 地块面积是自动计算还是手工填入 */
+  areaMode: AreaMode;
   ydmj: string;
   dh: string;
   scrq: string;
   scdw: string;
   bz: string;
+}
+
+/** 填入面积与自动计算面积的差异 */
+export interface AreaDiff {
+  /** 填入值 − 自动计算值 */
+  diff: number;
+  /** 差值占自动计算值的百分比 */
+  percent: number;
+}
+
+/**
+ * 比较填入面积与自动计算面积
+ *
+ * @param auto 按几何算出的面积
+ * @param manual 手工填入的面积
+ */
+export function compare_area(auto: number, manual: number): AreaDiff {
+  const diff = manual - auto;
+  return {
+    diff,
+    percent: auto === 0 ? 0 : (diff / auto) * 100,
+  };
 }
 
 export type FieldKey = keyof FormValues;
@@ -78,10 +107,15 @@ export function validateFields(values: FormValues): FormErrors {
     }
   }
 
-  if (values.ydmj.trim() !== "") {
-    const area = Number(values.ydmj);
-    if (!Number.isFinite(area) || area <= 0) {
-      errors.ydmj = "面积需为正数";
+  // 地块面积：填入模式下必填，且必须是正数；自动计算模式下由几何算出，不用填
+  if (values.areaMode === "manual") {
+    if (values.ydmj.trim() === "") {
+      errors.ydmj = "请填写地块面积";
+    } else {
+      const area = Number(values.ydmj);
+      if (!Number.isFinite(area) || area <= 0) {
+        errors.ydmj = "地块面积需为正数";
+      }
     }
   }
 
