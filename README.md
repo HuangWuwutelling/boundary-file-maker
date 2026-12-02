@@ -1,11 +1,21 @@
 # 地块边界文件制作
 
-污染地块（土壤污染状况调查）边界文件生成工具。上游 fork 自
-[`liuxspro/tools`](https://github.com/liuxspro/tools)，按
-《边界文件要求说明》V3.0（环办土壤函〔2020〕176 号 附件 3）做了调整。
+污染地块（土壤污染状况调查）边界文件生成工具。按《边界文件要求说明》V3.0
+（环办土壤函〔2020〕176 号 附件 3）实现。
 
 **纯静态、纯本地浏览器处理** —— 坐标数据不上传任何服务器（唯一联网项是
 生成边界图片时拉取卫星影像瓦片）。
+
+## 出处与许可
+
+本项目基于 **[`liuxspro/tools`](https://github.com/liuxspro/tools)** 修改而来，
+原作者为 liuxspro，原项目以 ISC 许可发布。核心库沿用
+[`@liuxspro/create-boundary`](https://jsr.io/@liuxspro/create-boundary)（JSR，ISC）。
+
+原作者的版权声明与许可条款完整保留在 [`LICENSE`](./LICENSE)，本仓库的修改部分
+同样以 ISC 许可发布。在此致谢。
+
+本仓库的改动见下文「与上游的差异」。
 
 ## 功能
 
@@ -13,7 +23,7 @@
   - ZIP 内套同名文件夹（`<阶段><地块编码>/`），五件套 shp / shx / dbf / prj / cpg
   - DBF 字段名用字段代码（DKMC / DKDM / XZQDM / XZQMC / YDMJ / DH / SCRQ / SCDW / BZ）
 - 同时输出 **边界图片 JPG**：卫星影像底图 + 红色边界 + 标注 / 指北针 / 比例尺
-- 7 个调查阶段：初步调查、详细调查、风险评估、风险管控、修复、风险管控与修复、效果评估
+- 9 个调查阶段：初步调查、详细调查、风险评估、风险管控、修复、风险管控与修复、风险管控效果评估、修复效果评估、风险管控与修复效果评估
 - 地图预览标出**地块中心点**（保证落在地块范围内；面积质心对凹形地块会落到地块外）
 - 同一个地块有**互不相连**的多块区域时，CSV 里用**空行**分隔；
   最终 shp 里仍是同一条记录的多个 part（DBF 一行）
@@ -25,7 +35,8 @@ pnpm install
 pnpm dev          # http://localhost:4321/create-boundary/
 pnpm build        # 静态产物在 apps/web/dist
 pnpm check        # astro check
-pnpm web:test     # 单元测试（node --test）
+pnpm web:test     # 网页端单元测试
+pnpm shared:test  # 共享包单元测试
 pnpm cli:build    # 打包 CLI
 pnpm cli:test     # CLI 端到端测试
 ```
@@ -61,6 +72,14 @@ pnpm cli:test     # CLI 端到端测试
 - **本地 / 内网**：`pnpm build` 后把 `apps/web/dist` 拷到任意 web 服务器，
   或直接双击 `dist/index.html` 打开
 
+## 仓库结构
+
+```
+apps/web        网页端（Astro + React），静态输出
+apps/cli        命令行端（Node），与网页端输出完全一致
+packages/shared 两端共用的纯逻辑：调查阶段、CSV 分块、影像瓦片换算与渲染
+```
+
 ## 与上游的差异
 
 | # | 项 | 上游 | 本仓库 |
@@ -73,22 +92,7 @@ pnpm cli:test     # CLI 端到端测试
 | 6 | 多区域 | 单 CSV 多块会被连成自交环 | **CSV 空行分隔**，合并成同一记录的多个 part |
 | 7 | 保存流程 | 只有 ZIP | **两个文件一起保存**（优先选文件夹，其次逐个另存为，最后下载） |
 | 8 | 部署配置 | 硬编码 `tools.liuxs.pro` | **`site.config.json`**，`base` 路径正确前缀化 |
-
-## 仓库结构
-
-```
-apps/web        网页端（Astro + React），静态输出
-apps/cli        命令行端（Node），与网页端输出完全一致
-packages/shared 两端共用的纯逻辑：调查阶段、CSV 分块、影像瓦片换算与渲染
-```
-
-## 与上游的差异（续）
-
-| # | 项 | 上游 | 本仓库 |
-|---|---|---|---|
 | 9 | 地块面积 | 可留空自动计算 | **可切换「自动计算 / 填入」**，填入时显示与自动计算值的差值和百分比 |
 | 10 | 字段代码 | 不显示 | **每个字段标题旁显示 DBF 字段代码** |
 | 11 | 使用说明 | 只讲坐标格式 | **补充多区域、面积差异、字段代码、9 个阶段、两个产物** |
 | 12 | 命令行端 | 上游版本，输出不一致 | **完全对齐**：9 阶段、同名文件夹 ZIP、多区域、另有 `--jpg` |
-
-核心库沿用上游的 [`@liuxspro/create-boundary`](https://jsr.io/@liuxspro/create-boundary)（JSR，ISC）。
