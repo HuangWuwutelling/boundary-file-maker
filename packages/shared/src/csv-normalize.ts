@@ -89,8 +89,14 @@ export function normalize_csv_columns(text: string): string {
   return out.join("\n");
 }
 
-/** 缺带号的投影坐标默认使用的 3 度带带号 */
-export const DEFAULT_ZONE = 39;
+/**
+ * 缺带号的投影坐标默认使用的 3 度带带号
+ *
+ * 按实际在用的数据定成 38（揭阳一带，中央经线 114°E）。
+ * 带号每差一档就是 3° 经度，填错会让地块整体平移几百公里，
+ * 所以命令行端在补全时会警告，界面上则可以直接看着地图核对。
+ */
+export const DEFAULT_ZONE = 38;
 
 /** 整数部分的位数（忽略正负号） */
 function integer_digits(cell: string): number {

@@ -117,19 +117,19 @@ test("split_cells 支持多种分隔符", () => {
 
 test("缺带号：Y 列在前（两列）→ 补序号 + 补带号 + 换序", () => {
   const result = normalize_csv("3759243.435\t547228.491");
-  assert.equal(result.text, "1,39547228.491,3759243.435");
+  assert.equal(result.text, "1,38547228.491,3759243.435");
   assert.equal(result.zone_applied, true);
 });
 
 test("缺带号：X 列在前（两列）→ 补序号 + 补带号", () => {
   const result = normalize_csv("547228.491\t3759243.435");
-  assert.equal(result.text, "1,39547228.491,3759243.435");
+  assert.equal(result.text, "1,38547228.491,3759243.435");
   assert.equal(result.zone_applied, true);
 });
 
 test("缺带号：三列数据直接补带号", () => {
   const result = normalize_csv("1,547228.491,3759243.435");
-  assert.equal(result.text, "1,39547228.491,3759243.435");
+  assert.equal(result.text, "1,38547228.491,3759243.435");
   assert.equal(result.zone_applied, true);
 });
 
@@ -144,7 +144,7 @@ test("缺带号：标题行保留，小数位不丢", () => {
   );
   assert.equal(
     result.text,
-    "编号,X,Y\n1,39547228.5,3759243.435\n2,39547228.491,3759249.432",
+    "编号,X,Y\n1,38547228.5,3759243.435\n2,38547228.491,3759249.432",
   );
   assert.equal(result.zone_applied, true);
 });
@@ -169,6 +169,6 @@ test("两列且已含带号 → 只补序号，列序交给后续解析处理", 
   assert.equal(result.zone_applied, false);
 });
 
-test("默认带号为 39", () => {
-  assert.equal(DEFAULT_ZONE, 39);
+test("默认带号为 38", () => {
+  assert.equal(DEFAULT_ZONE, 38);
 });

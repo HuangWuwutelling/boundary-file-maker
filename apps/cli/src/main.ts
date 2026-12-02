@@ -95,7 +95,8 @@ const HELP =
   -o, --output <文件>     输出 ZIP 路径 (默认: 与第一个输入文件同目录，
                           命名为 {阶段}{DKDM}.zip)
   --ydmj <面积>           地块面积(m²)，须为正数；不填则按多边形自动计算
-  --dh <带号>             带号，不填则按坐标自动计算；与坐标带号冲突时报错
+  --dh <带号>             带号 (25~45)。坐标自带带号时按坐标自动计算；
+                          坐标缺带号(X 只有 6 位)时按默认带号 ${DEFAULT_ZONE} 补全
   --scrq <日期>           生产日期，严格 YYYY-MM-DD，不填则默认今天
   --scdw <单位>           生产单位 (SCDW)
   --bz <备注>             备注 (BZ)
@@ -659,7 +660,7 @@ async function main(): Promise<void> {
   validateTextWidths({
     ...fieldsBase,
     YDMJ: ydmjInput ?? 0,
-    DH: dhInput ?? 39,
+    DH: dhInput ?? DEFAULT_ZONE,
     SCRQ: scrq,
   });
 

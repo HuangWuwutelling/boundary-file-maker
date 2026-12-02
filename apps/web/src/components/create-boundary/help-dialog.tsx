@@ -188,7 +188,7 @@ export function HelpDialog({ open, onClose }: HelpDialogProps) {
               <Text text="`首尾坐标不必相同`，缺省时会自动闭合。" />
             </p>
             <p>
-              <Text text="投影坐标不带带号时，按「地块信息」里的带号补全（默认 39）；改带号会实时重新投影。" />
+              <Text text="投影坐标不带带号时，按「地块信息」里的带号补全（默认 38）；改带号会实时重新投影。" />
             </p>
             <p className="pt-1 font-medium text-foreground">经纬度</p>
             <Code>{CSV_LONLAT}</Code>

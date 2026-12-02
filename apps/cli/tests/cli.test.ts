@@ -572,7 +572,7 @@ test("无带号的投影坐标按带号补全，并给出警告（与网页端�
     out,
   ]);
   assert.equal(result.code, 0, result.stderr);
-  assert.match(result.stderr, /坐标缺带号，已按默认带号 39 补全/);
+  assert.match(result.stderr, /坐标缺带号，已按默认带号 38 补全/);
   assert.match(result.stderr, /--dh 指定正确带号/);
   const entries = await readZipEntries(out);
   assert.ok(entries.includes("初步调查201/初步调查201.shp"), entries.join(", "));
