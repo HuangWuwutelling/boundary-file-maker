@@ -35,3 +35,19 @@ export function with_index(name: string, index: number): string {
   if (dot <= 0) return `${name}_${index + 1}`;
   return `${name.slice(0, dot)}_${index + 1}${name.slice(dot)}`;
 }
+
+/**
+ * CSV 文件名统一成 .csv 扩展名
+ *
+ * 入口允许 `.txt`（不少测量软件导出的是 txt），但核心库只认
+ * `csv` / `kml` / `kmz`，所以交给核心库之前要改掉扩展名。
+ * 多块时再插序号：`地块1.txt` → `地块1_2.csv`
+ */
+export function csv_file_name(name: string, index: number, total: number): string {
+  let base = name;
+  if (!name.toLowerCase().endsWith(".csv")) {
+    const dot = name.lastIndexOf(".");
+    base = dot > 0 ? `${name.slice(0, dot)}.csv` : `${name}.csv`;
+  }
+  return total > 1 ? with_index(base, index) : base;
+}

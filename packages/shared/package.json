@@ -10,7 +10,7 @@
   "main": "./src/index.ts",
   "types": "./src/index.ts",
   "scripts": {
-    "test": "node --test src/stages.test.ts src/csv-blocks.test.ts src/imagery.test.ts"
+    "test": "node --test src/stages.test.ts src/csv-blocks.test.ts src/csv-normalize.test.ts src/imagery.test.ts"
   },
   "dependencies": {
     "@liuxspro/geo": "jsr:^0.3.2",

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { split_csv_blocks, with_index } from "./csv-blocks.ts";
+import { csv_file_name, split_csv_blocks, with_index } from "./csv-blocks.ts";
 
 const MULTI = `编号,X,Y
 1,39547228.491,3797916.479
@@ -40,4 +40,15 @@ test("with_index：序号加在扩展名之前", () => {
   assert.equal(with_index("地块.csv", 1), "地块_2.csv");
   assert.equal(with_index("a.b.csv", 0), "a.b_1.csv");
   assert.equal(with_index("noext", 0), "noext_1");
+});
+
+test("csv_file_name：.txt 统一改成 .csv", () => {
+  assert.equal(csv_file_name("地块1.txt", 0, 1), "地块1.csv");
+  assert.equal(csv_file_name("地块1.CSV", 0, 1), "地块1.CSV");
+});
+
+test("csv_file_name：多块时插序号，仍是 .csv", () => {
+  assert.equal(csv_file_name("地块1.txt", 0, 2), "地块1_1.csv");
+  assert.equal(csv_file_name("地块1.txt", 1, 2), "地块1_2.csv");
+  assert.equal(csv_file_name("地块1.csv", 1, 2), "地块1_2.csv");
 });

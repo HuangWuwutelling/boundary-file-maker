@@ -522,6 +522,32 @@ test("--jpg-out 指定图片输出路径", async () => {
   assert.ok(info.size > 1000);
 });
 
+test(".txt 坐标文件能正常处理（核心库只认 .csv，入口要改扩展名）", async () => {
+  const txt = path.join(workdir, "地块1.txt");
+  await writeFile(
+    txt,
+    [
+      "编号\tX\tY",
+      "1\t39547228.491\t3797916.479",
+      "2\t39547246.449\t3798076.324",
+      "3\t39547399.598\t3798062.844",
+    ].join("\n"),
+    "utf8",
+  );
+  const out = path.join(workdir, "from-txt.zip");
+  const result = await runCli([
+    txt,
+    ...BASE_ARGS,
+    "--dkdm",
+    "601",
+    "-o",
+    out,
+  ]);
+  assert.equal(result.code, 0, result.stderr);
+  const entries = await readZipEntries(out);
+  assert.ok(entries.includes("初步调查601/初步调查601.shp"), entries.join(", "));
+});
+
 test("以 - 从标准输入读取 CSV", async () => {
   const csv = await readFile(CSV_LONLAT, "utf8");
   const out = path.join(workdir, "stdin.zip");
@@ -535,7 +561,7 @@ test("以 - 从标准输入读取 CSV", async () => {
   assert.equal(values.DH, "39");
 });
 
-test("无带号的投影坐标报错并给出提示，且不产出文件", async () => {
+test("无带号的投影坐标按带号补全，并给出警告（与网页端一致）", async () => {
   const out = path.join(workdir, "no-zone.zip");
   const result = await runCli([
     CSV_PROJ_NO_ZONE,
@@ -545,11 +571,29 @@ test("无带号的投影坐标报错并给出提示，且不产出文件", async
     "-o",
     out,
   ]);
-  assert.equal(result.code, 1);
-  assert.match(result.stderr, /解析 .*坐标_投影 - 无带号\.csv 失败/);
-  assert.match(result.stderr, /X 缺失带号/);
-  assert.match(result.stderr, /提示: 投影坐标的 X 需含带号/);
-  await assert.rejects(readFile(out), { code: "ENOENT" });
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stderr, /坐标缺带号，已按默认带号 39 补全/);
+  assert.match(result.stderr, /--dh 指定正确带号/);
+  const entries = await readZipEntries(out);
+  assert.ok(entries.includes("初步调查201/初步调查201.shp"), entries.join(", "));
+});
+
+test("给了 --dh 时按指定带号补全，不再警告", async () => {
+  const out = path.join(workdir, "no-zone-dh.zip");
+  const result = await runCli([
+    CSV_PROJ_NO_ZONE,
+    ...BASE_ARGS,
+    "--dkdm",
+    "202",
+    "--dh",
+    "38",
+    "-o",
+    out,
+  ]);
+  assert.equal(result.code, 0, result.stderr);
+  assert.doesNotMatch(result.stderr, /坐标缺带号/);
+  const values = await readDbfRecord(out);
+  assert.equal(values.DH, "38");
 });
 
 test("带号超出 25~45 范围时报错，并提示合法带号范围", async () => {
@@ -865,7 +909,7 @@ test("标准输入 - 只能出现一次（参数错误，退出码 2）", async 
 
 // ── 新增校验：不再静默产出不可用文件 ─────────────────
 
-test("两列 CSV（缺编号列）→ 报错，不生成文件", async () => {
+test("两列 CSV（缺编号列）→ 自动补序号列，与网页端一致", async () => {
   const two = path.join(workdir, "two-column.csv");
   await writeFile(
     two,
@@ -881,10 +925,12 @@ test("两列 CSV（缺编号列）→ 报错，不生成文件", async () => {
   const out = path.join(workdir, "two-column.zip");
   const result = await runCli([two, ...BASE_ARGS, "--dkdm", "501", "-o", out]);
 
-  assert.equal(result.code, 1);
-  assert.match(result.stderr, /只有 2 列/);
-  assert.match(result.stderr, /CSV 需要 3 列/);
-  await assert.rejects(readFile(out), { code: "ENOENT" });
+  assert.equal(result.code, 0, result.stderr);
+  const values = await readDbfRecord(out);
+  assert.equal(values.DKDM, "501");
+  const shape = await readShpShape(out);
+  assert.equal(shape.records, 1);
+  assert.equal(shape.parts, 1);
 });
 
 test("跨带数据 → 报错，不生成文件", async () => {

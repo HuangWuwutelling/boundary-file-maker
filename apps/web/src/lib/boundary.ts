@@ -7,7 +7,7 @@ import {
   kml_to_shp,
 } from "@jsr/liuxspro__create-boundary";
 import { DEFAULT_ZONE, normalize_csv } from "./cells.ts";
-import { split_csv_blocks, with_index } from "@tools/shared";
+import { csv_file_name, split_csv_blocks } from "@tools/shared";
 
 export {
   csv_to_shp,
@@ -47,7 +47,7 @@ export function expand_sources(
     const blocks = split_csv_blocks(source.content);
     blocks.forEach((block, index) => {
       files.push({
-        name: blocks.length > 1 ? with_index(source.name, index) : source.name,
+        name: csv_file_name(source.name, index, blocks.length),
         content: normalize_csv(block, zone).text,
       });
     });

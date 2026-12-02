@@ -10,11 +10,15 @@ import {
 import type { Fields } from "@liuxspro/create-boundary";
 import {
   cgcs_to_lonlat,
+  csv_file_name,
+  DEFAULT_ZONE,
+  is_number,
+  normalize_csv,
   render_boundary_jpeg,
   type Stage,
+  split_cells,
   split_csv_blocks,
   STAGES,
-  with_index,
 } from "@tools/shared";
 import { load_node_backend, read_shp_rings } from "./imagery-node.ts";
 
@@ -329,15 +333,8 @@ function decodeText(bytes: Uint8Array): string {
   }
 }
 
-function splitCells(line: string): string[] {
-  const parts = line.split(/[\t,;|]/).map((cell) => cell.trim());
-  return parts.length >= 2 ? parts : line.split(/\s+/);
-}
-
-function isNumberCell(cell: string | undefined): boolean {
-  const value = cell?.trim() ?? "";
-  return value !== "" && Number.isFinite(Number(value));
-}
+const splitCells = split_cells;
+const isNumberCell = is_number;
 
 /**
  * CSV 列数检查
@@ -463,22 +460,30 @@ function pushCsvBlocks(
   text: string,
   name: string,
   dir: string,
-): void {
-  checkCsvColumns(text, name);
-  const blocks = split_csv_blocks(text);
+  zone: number,
+): boolean {
+  // 先归一化：两列补序号、缺带号按带号补全，之后才是 3 列的坐标表
+  const normalized = normalize_csv(text, zone);
+  const blocks = split_csv_blocks(normalized.text);
+  blocks.forEach((block) => checkCsvColumns(block, name));
   blocks.forEach((block, index) => {
     loaded.push({
       file: {
-        name: blocks.length > 1 ? with_index(name, index) : name,
+        name: csv_file_name(name, index, blocks.length),
         content: block,
       },
       dir,
     });
   });
+  return normalized.zone_applied;
 }
 
-async function loadFiles(sourceArgs: string[]): Promise<LoadedFile[]> {
+async function loadFiles(
+  sourceArgs: string[],
+  zone: number,
+): Promise<{ files: LoadedFile[]; zoneApplied: boolean }> {
   const loaded: LoadedFile[] = [];
+  let zoneApplied = false;
 
   for (const arg of sourceArgs) {
     if (arg === "-") {
@@ -490,7 +495,8 @@ async function loadFiles(sourceArgs: string[]): Promise<LoadedFile[]> {
       } else {
         const text = decodeText(bytes);
         if (format === "csv") {
-          pushCsvBlocks(loaded, text, name, process.cwd());
+          zoneApplied = pushCsvBlocks(loaded, text, name, process.cwd(), zone) ||
+            zoneApplied;
         } else {
           loaded.push({ file: { name, content: text }, dir: process.cwd() });
         }
@@ -516,13 +522,14 @@ async function loadFiles(sourceArgs: string[]): Promise<LoadedFile[]> {
 
     const text = decodeText(buffer);
     if (format === "csv") {
-      pushCsvBlocks(loaded, text, arg, path.dirname(arg));
+      zoneApplied = pushCsvBlocks(loaded, text, arg, path.dirname(arg), zone) ||
+        zoneApplied;
     } else {
       loaded.push({ file: { name: arg, content: text }, dir: path.dirname(arg) });
     }
   }
 
-  return loaded;
+  return { files: loaded, zoneApplied };
 }
 
 /**
@@ -657,7 +664,10 @@ async function main(): Promise<void> {
   });
 
   // ── 数据阶段（退出码 1）────────────────────────────────
-  const loaded = await loadFiles(positionals);
+  const { files: loaded, zoneApplied } = await loadFiles(
+    positionals,
+    dhInput ?? DEFAULT_ZONE,
+  );
 
   let boundary: Awaited<ReturnType<typeof files_to_shp>>;
   try {
@@ -756,7 +766,12 @@ async function main(): Promise<void> {
       jpg: wantJpg && !dryRun ? jpgOutput : null,
       jpgBytes,
       dryRun,
-      warnings: [],
+      warnings: zoneApplied && dhInput === null
+        ? [
+          `坐标缺带号，已按默认带号 ${DEFAULT_ZONE} 补全；` +
+            `如不对请用 --dh 指定正确带号`,
+        ]
+        : [],
     },
     values.json === true,
     ydmjInput === null,
