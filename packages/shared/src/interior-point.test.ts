@@ -3,8 +3,8 @@ import { test } from "node:test";
 import {
   interior_point_of,
   is_inside_polygons,
-} from "../src/lib/interior-point.ts";
-import { centroid_of } from "../src/lib/centroid.ts";
+} from "./interior-point.ts";
+import { centroid_of } from "./centroid.ts";
 
 type Point = [number, number];
 /** 一个多边形 = 外环 + 可选内环 */

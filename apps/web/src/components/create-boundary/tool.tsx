@@ -495,9 +495,7 @@ export default function Tool() {
       let jpgBlob: Blob | null = null;
       let jpgError: string | null = null;
       try {
-        const rings = preview.polygons.flat().map((ring) =>
-          ring.map(([lon, lat]) => ({ lon, lat }))
-        );
+        const rings = preview.polygons.flat();
         jpgBlob = await render_boundary_jpeg({
           rings,
           label: `${form.stage} ${form.dkdm.trim()}`.trim(),

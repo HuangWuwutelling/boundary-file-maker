@@ -13,6 +13,8 @@
  */
 
 /** 瓦片边长（像素） */
+import type { LonLat } from "./geometry.ts";
+
 export const TILE_SIZE = 256;
 
 /** Esri World Imagery 支持的最大缩放级别 */
@@ -111,17 +113,17 @@ export function meters_per_pixel(lat: number, zoom: number): number {
 }
 
 /** 经纬度包围盒 */
-export function bbox_of(points: { lon: number; lat: number }[]): BBox | null {
+export function bbox_of(points: LonLat[]): BBox | null {
   if (points.length === 0) return null;
   let minLon = Infinity;
   let minLat = Infinity;
   let maxLon = -Infinity;
   let maxLat = -Infinity;
-  for (const point of points) {
-    if (point.lon < minLon) minLon = point.lon;
-    if (point.lon > maxLon) maxLon = point.lon;
-    if (point.lat < minLat) minLat = point.lat;
-    if (point.lat > maxLat) maxLat = point.lat;
+  for (const [lon, lat] of points) {
+    if (lon < minLon) minLon = lon;
+    if (lon > maxLon) maxLon = lon;
+    if (lat < minLat) minLat = lat;
+    if (lat > maxLat) maxLat = lat;
   }
   return { minLon, minLat, maxLon, maxLat };
 }

@@ -5,3 +5,6 @@ export * from "./imagery.ts";
 export * from "./imagery-render.ts";
 export * from "./canvas.ts";
 export * from "./projection.ts";
+export * from "./geometry.ts";
+export * from "./interior-point.ts";
+export * from "./centroid.ts";

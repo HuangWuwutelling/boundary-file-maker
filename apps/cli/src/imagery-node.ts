@@ -1,4 +1,10 @@
-import type { CanvasContext, CanvasHandle, RenderBackend } from "@tools/shared";
+import {
+  cgcs_to_lonlat,
+  type CanvasContext,
+  type CanvasHandle,
+  type LonLat,
+  type RenderBackend,
+} from "@tools/shared";
 
 /**
  * Node 端的画布后端（@napi-rs/canvas）。
@@ -32,6 +38,22 @@ export async function load_node_backend(): Promise<RenderBackend> {
 export interface ProjectedPoint {
   x: number;
   y: number;
+}
+
+/**
+ * 从 .shp 主文件读出各 part 的顶点，并转成经纬度
+ *
+ * 顶点是 CGCS2000 投影坐标；反算回经纬度后，一是可以画影像图，
+ * 二是可以把中心经纬度报给用户 —— 带号填错时经度会整整差 3°，
+ * 这是最直接的核对手段。
+ */
+export function shp_rings_to_lonlat(shp: Uint8Array): LonLat[][] {
+  return read_shp_rings(shp).map((ring) =>
+    ring.map((point) => {
+      const [lon, lat] = cgcs_to_lonlat(point.x, point.y);
+      return [lon, lat] as LonLat;
+    }),
+  );
 }
 
 /**

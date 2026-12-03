@@ -1,7 +1,9 @@
 import proj4 from "proj4";
 import { get_cgcs2000_wkt } from "@liuxspro/geo";
 
-export type LonLat = [number, number];
+import type { LonLat } from "./geometry.ts";
+
+export type { LonLat };
 
 /** 与 @liuxspro/geo 的约定保持一致 */
 export const LON_MIN = 73.62;

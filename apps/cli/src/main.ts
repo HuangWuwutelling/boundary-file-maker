@@ -12,6 +12,7 @@ import {
   cgcs_to_lonlat,
   csv_file_name,
   DEFAULT_ZONE,
+  interior_point_of,
   is_number,
   normalize_csv,
   render_boundary_jpeg,
@@ -20,7 +21,11 @@ import {
   split_csv_blocks,
   STAGES,
 } from "@tools/shared";
-import { load_node_backend, read_shp_rings } from "./imagery-node.ts";
+import {
+  load_node_backend,
+  read_shp_rings,
+  shp_rings_to_lonlat,
+} from "./imagery-node.ts";
 
 type InputFormat = "csv" | "kml" | "kmz";
 
@@ -543,12 +548,7 @@ async function renderJpg(
   label: string,
   output: string,
 ): Promise<number> {
-  const rings = read_shp_rings(shpBytes).map((ring) =>
-    ring.map((point) => {
-      const [lon, lat] = cgcs_to_lonlat(point.x, point.y);
-      return { lon, lat };
-    }),
-  );
+  const rings = shp_rings_to_lonlat(shpBytes);
   if (rings.length === 0) {
     throw new Error("无法从边界文件读取顶点，生成边界图片失败");
   }
@@ -568,6 +568,8 @@ interface Report {
   bytes: number;
   jpg: string | null;
   jpgBytes: number;
+  /** 地块中心经纬度，用来核对带号对不对 */
+  center: { lon: number; lat: number } | null;
   dryRun: boolean;
   warnings: string[];
 }
@@ -589,6 +591,7 @@ function report(
       bytes: result.bytes,
       jpg: result.jpg,
       jpg_bytes: result.jpgBytes,
+      center: result.center,
       warnings: result.warnings,
     }));
     return;
@@ -610,6 +613,11 @@ function report(
   console.log(`已生成: ${result.output} (${result.bytes} 字节)`);
   if (result.jpg) {
     console.log(`已生成: ${result.jpg} (${result.jpgBytes} 字节)`);
+  }
+  if (result.center) {
+    console.log(
+      `中心: ${result.center.lon.toFixed(6)}, ${result.center.lat.toFixed(6)}`,
+    );
   }
 }
 
@@ -757,6 +765,17 @@ async function main(): Promise<void> {
     }
   }
 
+  // 地块中心经纬度：带号填错时经度会整整差 3°，这是最直接的核对手段
+  const center = (() => {
+    try {
+      const rings = shp_rings_to_lonlat(shp.shp);
+      const point = interior_point_of(rings.map((ring) => [ring]));
+      return point ? { lon: point[0], lat: point[1] } : null;
+    } catch {
+      return null;
+    }
+  })();
+
   report(
     {
       stage,
@@ -766,6 +785,7 @@ async function main(): Promise<void> {
       bytes: data.byteLength,
       jpg: wantJpg && !dryRun ? jpgOutput : null,
       jpgBytes,
+      center,
       dryRun,
       warnings: zoneApplied && dhInput === null
         ? [

@@ -548,6 +548,43 @@ test(".txt 坐标文件能正常处理（核心库只认 .csv，入口要改扩�
   assert.ok(entries.includes("初步调查601/初步调查601.shp"), entries.join(", "));
 });
 
+test("输出中心经纬度，便于核对带号", async () => {
+  const out = path.join(workdir, "center.zip");
+  const result = await runCli([
+    CSV_PROJ_X_FIRST,
+    ...BASE_ARGS,
+    "--dkdm",
+    "701",
+    "-o",
+    out,
+  ]);
+  assert.equal(result.code, 0, result.stderr);
+  // 样例坐标在 117.513°E 附近，带号 39
+  const match = result.stdout.match(/中心: ([\d.]+), ([\d.]+)/);
+  assert.ok(match, `未输出中心经纬度: ${result.stdout}`);
+  assert.ok(
+    Math.abs(Number(match[1]) - 117.51307) < 0.01,
+    `经度 ${match[1]} 应在 117.51 附近`,
+  );
+});
+
+test("--json 输出里也带中心经纬度", async () => {
+  const out = path.join(workdir, "center-json.zip");
+  const result = await runCli([
+    CSV_PROJ_X_FIRST,
+    ...BASE_ARGS,
+    "--dkdm",
+    "702",
+    "-o",
+    out,
+    "--json",
+  ]);
+  assert.equal(result.code, 0, result.stderr);
+  const parsed = JSON.parse(result.stdout.trim());
+  assert.ok(parsed.center, "JSON 应含 center 字段");
+  assert.ok(Math.abs(parsed.center.lon - 117.51307) < 0.01);
+});
+
 test("以 - 从标准输入读取 CSV", async () => {
   const csv = await readFile(CSV_LONLAT, "utf8");
   const out = path.join(workdir, "stdin.zip");

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { centroid_of } from "../src/lib/centroid.ts";
+import { centroid_of } from "./centroid.ts";
 
 type Point = [number, number];
 /** 外环在首位，后续为洞 */

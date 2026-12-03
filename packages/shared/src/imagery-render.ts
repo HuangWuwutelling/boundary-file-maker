@@ -10,13 +10,14 @@ import {
   type BBox,
 } from "./imagery.ts";
 import type { CanvasContext, RenderBackend } from "./canvas.ts";
+import type { Ring } from "./geometry.ts";
 
-/** 一个地块环（经纬度） */
-export type Ring = { lon: number; lat: number }[];
+/** 一个地块环（经纬度，元组形式，与几何计算共用同一套类型） */
+export type GeoRing = Ring;
 
 export interface RenderOptions {
   /** 地块边界，可多块（互不相连的区域） */
-  rings: Ring[];
+  rings: GeoRing[];
   /** 左上角标注，例如「初步调查 007」 */
   label: string;
   /** 画布尺寸 */
@@ -250,7 +251,7 @@ export async function render_boundary_jpeg(
     if (ring.length < 2) continue;
     context.beginPath();
     ring.forEach((point, index) => {
-      const pixel = lonlat_to_pixel(point.lon, point.lat, viewport.zoom);
+      const pixel = lonlat_to_pixel(point[0], point[1], viewport.zoom);
       const x = pixel.x - viewport.originX;
       const y = pixel.y - viewport.originY;
       if (index === 0) context.moveTo(x, y);
