@@ -46,3 +46,47 @@ test("三列数据原样返回（不补序号、不改带号）", () => {
   assert.equal(result.text, text);
   assert.equal(result.zone_applied, false);
 });
+
+test("经纬度列序写反 → 自动纠正（X 应是经度）", () => {
+  const text = [
+    "编号,纬度,经度",
+    "1,22.9812,116.3203",
+    "2,22.9820,116.3210",
+    "3,22.9825,116.3225",
+  ].join("\n");
+  const result = normalize_csv(text);
+  const rows = result.text.split("\n");
+  assert.equal(rows[1], "1,116.3203,22.9812");
+  assert.equal(rows[2], "2,116.3210,22.9820");
+  assert.equal(rows[3], "3,116.3225,22.9825");
+});
+
+test("经纬度列序本来就对 → 不动", () => {
+  const text = [
+    "编号,X,Y",
+    "1,116.3203,22.9812",
+    "2,116.3210,22.9820",
+  ].join("\n");
+  const result = normalize_csv(text);
+  assert.equal(result.text.split("\n")[1], "1,116.3203,22.9812");
+  assert.equal(result.text.split("\n")[2], "2,116.3210,22.9820");
+});
+
+test("列序纠正不能碰投影坐标", () => {
+  const text = "编号,X,Y\n1,39478915.304,3759243.435";
+  const result = normalize_csv(text, 37);
+  assert.equal(result.text, text);
+});
+
+test("列序纠正保留空行（多区域的分隔符）", () => {
+  const text = [
+    "编号,纬度,经度",
+    "1,22.9812,116.3203",
+    "",
+    "1,23.1000,116.5000",
+  ].join("\n");
+  const result = normalize_csv(text);
+  assert.ok(result.text.includes("\n\n"), `空行必须保留:\n${result.text}`);
+  assert.ok(result.text.includes("1,116.3203,22.9812"), result.text);
+  assert.ok(result.text.includes("1,116.5000,23.1000"), result.text);
+});

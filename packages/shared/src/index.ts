@@ -8,3 +8,4 @@ export * from "./projection.ts";
 export * from "./geometry.ts";
 export * from "./interior-point.ts";
 export * from "./centroid.ts";
+export * from "./zone-candidates.ts";

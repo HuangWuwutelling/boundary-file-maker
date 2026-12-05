@@ -257,8 +257,8 @@ function pole_of_inaccessibility(
     probes += 4;
     consider(cell.x - h, cell.y - h, h);
     consider(cell.x + h, cell.y - h, h);
-    consider(cell.x, cell.y - h, h);
-    consider(cell.x, cell.y + h, h);
+    consider(cell.x - h, cell.y + h, h);
+    consider(cell.x + h, cell.y + h, h);
   }
 
   if (best_distance <= 0) return null;

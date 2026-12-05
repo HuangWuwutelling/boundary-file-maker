@@ -33,6 +33,11 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # 先跑测试再构建：共享包或命令行端回归时不要发布出去
+      - run: pnpm shared:test
+      - run: pnpm web:test
+      - run: pnpm cli:test
+
       # 站点地址与部署路径来自 apps/web/site.config.json，
       # 改那个文件就能换部署位置，CI 不用额外传参。
       - run: pnpm build

@@ -1174,3 +1174,92 @@ test("--json 输出结构化结果", async () => {
   assert.deepEqual(parsed.warnings, []);
   assert.doesNotMatch(result.stdout, /自动计算/);
 });
+
+test("发布清单里的依赖必须能从 registry 解析", async () => {
+  // workspace: 协议打出来的 tarball 会被改写成具体的版本号，
+  // 而 workspace 包（如 @tools/shared）是 private 且不发布的，
+  // 装的人会拿到 404。共享代码已经打进 dist/cli.js，
+  // 所以它只能待在 devDependencies。
+  const pkg = JSON.parse(await readFile(PACKAGE_JSON, "utf8")) as {
+    dependencies?: Record<string, string>;
+    devDependencies?: Record<string, string>;
+  };
+  const dependencies = pkg.dependencies ?? {};
+  for (const [name, range] of Object.entries(dependencies)) {
+    assert.doesNotMatch(
+      range,
+      /^workspace:/,
+      `依赖 ${name} 用了 workspace: 协议，发布后无法从 registry 安装`,
+    );
+  }
+  assert.equal(
+    dependencies["@tools/shared"],
+    undefined,
+    "@tools/shared 是 private 且不发布，不能出现在 dependencies 里",
+  );
+  assert.ok(
+    pkg.devDependencies?.["@tools/shared"],
+    "@tools/shared 应放在 devDependencies（代码已打进 dist）",
+  );
+});
+
+test("边界图片生成失败 → 矢量文件照常产出，退出码仍是 0", async () => {
+  // 让 JPG 写到「文件/子目录」这种必然失败的路径上
+  const blocker = path.join(workdir, "jpg-blocker");
+  await writeFile(blocker, "这不是目录");
+  const out = path.join(workdir, "jpg-fail.zip");
+  const result = await runCli([
+    CSV_PROJ_X_FIRST,
+    ...BASE_ARGS,
+    "--dkdm",
+    "503",
+    "-o",
+    out,
+    "--jpg-out",
+    path.join(blocker, "x.jpg"),
+    "--json",
+  ]);
+  // 图片失败不影响矢量文件：ZIP 已经落盘，退出码不该是 1
+  assert.equal(result.code, 0, result.stderr);
+  const info = await stat(out);
+  assert.ok(info.size > 0, "矢量文件应已生成");
+
+  const parsed = JSON.parse(result.stdout) as {
+    ok: boolean;
+    jpg: string | null;
+    warnings: string[];
+  };
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.jpg, null, "图片没生成就不该报告路径");
+  assert.ok(
+    parsed.warnings.some((warning) => /图片/.test(warning)),
+    `warnings 应提示图片失败：${JSON.stringify(parsed.warnings)}`,
+  );
+});
+
+test("坐标缺带号 → 报告里列出候选带号及推算经纬度", async () => {
+  const out = path.join(workdir, "candidates.zip");
+  const result = await runCli([
+    CSV_PROJ_NO_ZONE,
+    ...BASE_ARGS,
+    "--dkdm",
+    "504",
+    "-o",
+    out,
+    "--json",
+  ]);
+  assert.equal(result.code, 0, result.stderr);
+  const parsed = JSON.parse(result.stdout) as {
+    ok: boolean;
+    zone_candidates: Array<{ zone: number; lon: number; lat: number }>;
+  };
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.zone_candidates?.length, 21, "应列出 21 个候选带号");
+  const z39 = parsed.zone_candidates.find((item) => item.zone === 39);
+  assert.ok(z39, "应包含带号 39");
+  // 这份示例数据的真实位置是 117.513°E（带号 39）
+  assert.ok(
+    Math.abs(z39.lon - 117.513) < 0.1,
+    `带号 39 的推算经度 ${z39.lon}，应在 117.513 附近`,
+  );
+});

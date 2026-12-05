@@ -63,3 +63,17 @@ test("空输入 → 没有中心点", () => {
   const preview = preview_source("csv", "", 39);
   assert.equal(preview.center, null);
 });
+
+test("6 度带坐标：状态行显示识别到的带号，而不是 null", () => {
+  // X 前两位是 12 → 6 度带，本工具只支持 3 度带（25~45）。
+  // 报错的同时仍应告诉用户「识别到的带号是多少」，
+  // 否则状态行会显示「投影坐标 · 带号 null」。
+  const csv = `编号,X,Y
+1,12500000.000,3759243.435
+2,12500100.000,3759250.435
+3,12500200.000,3759260.435`;
+  const preview = preview_source("csv", csv, 38);
+  assert.match(preview.label, /带号 12/, `实际状态行：${preview.label}`);
+  assert.doesNotMatch(preview.label, /null/);
+  assert.match(preview.error ?? "", /带号不在范围内/);
+});

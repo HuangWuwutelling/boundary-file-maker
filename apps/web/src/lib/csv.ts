@@ -104,8 +104,10 @@ function parse_block(text: string, zone: number): BlockResult {
         throw new Error("X 缺失带号");
       }
       const currentZone = Number(String(Math.trunc(x)).slice(0, 2));
-      const point = cgcsToLonLat(x, y);
+      // 先记带号再转换：转换失败（如 6 度带）时也要让状态行显示识别到的带号，
+      // 否则会显示成「带号 null」。
       detected_zone = currentZone;
+      const point = cgcsToLonLat(x, y);
       points.push(point);
     } catch (caught) {
       error ??= caught instanceof Error ? caught.message : String(caught);

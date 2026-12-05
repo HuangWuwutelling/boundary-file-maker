@@ -56,6 +56,15 @@ export function compare_area(auto: number, manual: number): AreaDiff {
 export type FieldKey = keyof FormValues;
 export type FormErrors = Partial<Record<FieldKey, string>>;
 
+/**
+ * 文件名非法字符
+ *
+ * 地块代码会拼进 ZIP 内的文件夹名与文件名，
+ * 里面带路径分隔符会生成嵌套目录，破坏「同名文件夹内含五件套」的结构。
+ * 命令行端有同样的检查（apps/cli/src/main.ts）。
+ */
+export const INVALID_FILENAME_CHARS = /[\\/:*?"<>|]/;
+
 const encoder = new TextEncoder();
 export const byteLength = (value: string) => encoder.encode(value).length;
 
@@ -67,7 +76,10 @@ export function todayISO(): string {
   }`;
 }
 
-export function validateFields(values: FormValues): FormErrors {
+export function validateFields(
+  values: FormValues,
+  coordinateZone?: number | null,
+): FormErrors {
   const errors: FormErrors = {};
 
   const required: Array<[FieldKey, string]> = [
@@ -80,6 +92,13 @@ export function validateFields(values: FormValues): FormErrors {
     if (!values[key].trim()) {
       errors[key] = `请填写${label}`;
     }
+  }
+
+  // 地块代码会写进 ZIP 内的文件夹名与文件名
+  if (INVALID_FILENAME_CHARS.test(values.dkdm)) {
+    errors.dkdm =
+      `地块代码含文件名非法字符 ${INVALID_FILENAME_CHARS.source}` +
+      `（会写进 ZIP 内文件名）`;
   }
 
   const limits: Array<[FieldKey, keyof typeof TEXT_LIMITS, string]> = [
@@ -115,6 +134,12 @@ export function validateFields(values: FormValues): FormErrors {
     const zone = Number(values.dh);
     if (!Number.isInteger(zone) || zone < 25 || zone > 45) {
       errors.dh = "带号需为 25~45 的整数";
+    } else if (coordinateZone != null && zone !== coordinateZone) {
+      // 坐标自带带号时，手填的带号必须与之一致，
+      // 否则 DBF 里的 DH 会和 .prj、坐标对不上（命令行端同样会拦下）。
+      errors.dh =
+        `带号 ${zone} 与坐标自带带号 ${coordinateZone} 冲突，` +
+        `请改成 ${coordinateZone} 或清空`;
     }
   }
 

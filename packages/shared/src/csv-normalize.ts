@@ -98,6 +98,71 @@ export function normalize_csv_columns(text: string): string {
  */
 export const DEFAULT_ZONE = 38;
 
+/** 纬度范围（中国） */
+const LAT_RANGE: [number, number] = [18, 54];
+/** 经度范围（中国） */
+const LON_RANGE: [number, number] = [73.62, 135];
+
+const in_range = (value: number, [min, max]: [number, number]) =>
+  value >= min && value <= max;
+
+/**
+ * 经纬度列序纠正
+ *
+ * 约定 X 是东（经度）、Y 是北（纬度）。有些导出会把两列写反，
+ * 靠数值范围判断：纬度 18~54、经度 73.62~135，两个区间不重叠。
+ *
+ * 只在「Y 是经度、X 是纬度」时才交换 —— 本来就对的不动，
+ * 投影坐标也碰不到（数值远大于 200）。
+ *
+ * 纠正放在共享层，网页端与命令行端的行为才会一致：
+ * 否则地图预览显示正常、生成时却报「经度不在中国范围内」。
+ *
+ * 空行是「互不相连的区域」之间的分隔符，必须原样保留。
+ */
+function apply_lonlat_order(text: string): string {
+  const lines = text.split("\n");
+  const firstData = lines.findIndex((line) => line.trim() !== "");
+  if (firstData < 0) {
+    return text;
+  }
+
+  const firstCells = split_cells(lines[firstData]);
+  const has_header = !is_number(firstCells[1]) || !is_number(firstCells[2]);
+  let changed = false;
+
+  const out: string[] = [];
+  let dataIndex = 0;
+  for (const line of lines) {
+    if (line.trim() === "") {
+      out.push(line);
+      continue;
+    }
+    const cells = split_cells(line);
+    const isHeader = has_header && dataIndex === 0;
+    dataIndex += 1;
+    if (isHeader || cells.length < 3) {
+      out.push(cells.join(","));
+      continue;
+    }
+
+    const x = Number(cells[1]);
+    const y = Number(cells[2]);
+    if (
+      Number.isFinite(x) && Number.isFinite(y) &&
+      in_range(x, LAT_RANGE) && in_range(y, LON_RANGE)
+    ) {
+      // 列序写反了：把经度挪到 X、纬度挪到 Y
+      out.push([cells[0], cells[2], cells[1], ...cells.slice(3)].join(","));
+      changed = true;
+      continue;
+    }
+    out.push(cells.join(","));
+  }
+
+  return changed ? out.join("\n") : text;
+}
+
 /** 整数部分的位数（忽略正负号） */
 function integer_digits(cell: string): number {
   const value = cell.trim().replace(/^[+-]/, "");
@@ -166,13 +231,15 @@ function apply_zone(
  * CSV 归一化
  *
  * 1. 两列补序号（`normalize_csv_columns`）
- * 2. 缺带号的投影坐标按给定带号补全
+ * 2. 经纬度列序纠正（`apply_lonlat_order`）
+ * 3. 缺带号的投影坐标按给定带号补全
  */
 export function normalize_csv(
   text: string,
   zone: number = DEFAULT_ZONE,
 ): { text: string; zone_applied: boolean } {
   const with_columns = normalize_csv_columns(text);
-  const zoned = apply_zone(with_columns, zone);
+  const with_order = apply_lonlat_order(with_columns);
+  const zoned = apply_zone(with_order, zone);
   return { text: zoned.text, zone_applied: zoned.applied };
 }

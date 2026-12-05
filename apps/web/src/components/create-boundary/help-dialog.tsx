@@ -1,5 +1,8 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { CircleHelp, ExternalLink, X } from "lucide-react";
+// 阶段名单只有一份定义（packages/shared），网页端与命令行端共用，
+// 使用说明里显示的名单才不会和实际能选的阶段对不上。
+import { STAGES } from "@tools/shared";
 
 interface HelpDialogProps {
   open: boolean;
@@ -29,18 +32,6 @@ const CSV_MULTI = `编号,X,Y
 3,39546399.598,3797862.844`;
 
 const SURVEY_SYSTEM_URL = "http://114.251.10.109/page/landuserlogin.html";
-
-const STAGES = [
-  "初步调查",
-  "详细调查",
-  "风险评估",
-  "风险管控",
-  "修复",
-  "风险管控与修复",
-  "风险管控效果评估",
-  "修复效果评估",
-  "风险管控与修复效果评估",
-];
 
 /** 界面字段 → DBF 字段代码 */
 const FIELD_CODES: ReadonlyArray<readonly [string, string]> = [

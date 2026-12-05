@@ -72,3 +72,30 @@ test("地块面积：填入模式必须是正数", () => {
     undefined,
   );
 });
+
+test("地块代码含文件名非法字符 → 报错（会写进 ZIP 内文件名）", () => {
+  for (const dkdm of ["340100/2026", "a\\b", "c:d", "e*f", "g?h", 'i"j', "k<l", "m>n", "o|p"]) {
+    const errors = validateFields(form({ dkdm }));
+    assert.ok(errors.dkdm, `地块代码 ${dkdm} 应报错`);
+    assert.match(errors.dkdm ?? "", /非法字符/);
+  }
+});
+
+test("手填带号与坐标自带带号冲突 → 报错", () => {
+  const errors = validateFields(form({ dh: "38" }), 39);
+  assert.ok(errors.dh, "应报错");
+  assert.match(errors.dh ?? "", /冲突/);
+});
+
+test("手填带号与坐标自带带号一致 → 不报错", () => {
+  assert.equal(validateFields(form({ dh: "39" }), 39).dh, undefined);
+});
+
+test("没填带号 → 不报冲突（留空自动计算）", () => {
+  assert.equal(validateFields(form({ dh: "" }), 39).dh, undefined);
+});
+
+test("坐标不带号（带号是补出来的）→ 不报冲突", () => {
+  // 补带号时用的就是界面上的带号，两者必然一致
+  assert.equal(validateFields(form({ dh: "39" }), null).dh, undefined);
+});

@@ -20,6 +20,8 @@ import {
   split_cells,
   split_csv_blocks,
   STAGES,
+  zone_candidates,
+  type ZoneCandidate,
 } from "@tools/shared";
 import {
   load_node_backend,
@@ -458,7 +460,7 @@ interface LoadedFile {
 /**
  * 把 CSV 文本按空行拆成多块，一块一个不相连的区域
  *
- * 核心库会把它��们合并成同一个 MultiPolygon —— 最终 shp 里是
+ * 核心库会把它们合并成同一个 MultiPolygon —— 最终 shp 里是
  * 同一条记录的多个 part，属性表只有一行。
  */
 function pushCsvBlocks(
@@ -487,9 +489,15 @@ function pushCsvBlocks(
 async function loadFiles(
   sourceArgs: string[],
   zone: number,
-): Promise<{ files: LoadedFile[]; zoneApplied: boolean }> {
+): Promise<{
+  files: LoadedFile[];
+  zoneApplied: boolean;
+  zoneCandidates: ZoneCandidate[];
+}> {
   const loaded: LoadedFile[] = [];
   let zoneApplied = false;
+  // 原始 CSV 文本：候选带号要在补带号之前算
+  const rawCsvTexts: string[] = [];
 
   for (const arg of sourceArgs) {
     if (arg === "-") {
@@ -501,6 +509,7 @@ async function loadFiles(
       } else {
         const text = decodeText(bytes);
         if (format === "csv") {
+          rawCsvTexts.push(text);
           zoneApplied = pushCsvBlocks(loaded, text, name, process.cwd(), zone) ||
             zoneApplied;
         } else {
@@ -528,6 +537,7 @@ async function loadFiles(
 
     const text = decodeText(buffer);
     if (format === "csv") {
+      rawCsvTexts.push(text);
       zoneApplied = pushCsvBlocks(loaded, text, arg, path.dirname(arg), zone) ||
         zoneApplied;
     } else {
@@ -535,7 +545,11 @@ async function loadFiles(
     }
   }
 
-  return { files: loaded, zoneApplied };
+  return {
+    files: loaded,
+    zoneApplied,
+    zoneCandidates: zone_candidates(rawCsvTexts.join("\n\n")),
+  };
 }
 
 /**
@@ -570,6 +584,8 @@ interface Report {
   jpgBytes: number;
   /** 地块中心经纬度，用来核对带号对不对 */
   center: { lon: number; lat: number } | null;
+  /** 坐标缺带号时的候选带号及其推算经纬度 */
+  zoneCandidates: ZoneCandidate[];
   dryRun: boolean;
   warnings: string[];
 }
@@ -592,6 +608,11 @@ function report(
       jpg: result.jpg,
       jpg_bytes: result.jpgBytes,
       center: result.center,
+      zone_candidates: result.zoneCandidates.map((candidate) => ({
+        zone: candidate.zone,
+        lon: candidate.lon,
+        lat: candidate.lat,
+      })),
       warnings: result.warnings,
     }));
     return;
@@ -604,6 +625,18 @@ function report(
 
   for (const warning of result.warnings) {
     console.warn(`[create-boundary] 警告: ${warning}`);
+  }
+
+  if (result.zoneCandidates.length > 0) {
+    console.log(
+      "候选带号（带号无法从坐标反推，按地名对照后用 --dh 指定）：",
+    );
+    for (const candidate of result.zoneCandidates) {
+      console.log(
+        `  带号 ${candidate.zone}  经度 ${candidate.lon.toFixed(4)}` +
+          `  纬度 ${candidate.lat.toFixed(4)}`,
+      );
+    }
   }
 
   if (result.dryRun) {
@@ -673,7 +706,7 @@ async function main(): Promise<void> {
   });
 
   // ── 数据阶段（退出码 1）────────────────────────────────
-  const { files: loaded, zoneApplied } = await loadFiles(
+  const { files: loaded, zoneApplied, zoneCandidates } = await loadFiles(
     positionals,
     dhInput ?? DEFAULT_ZONE,
   );
@@ -753,6 +786,8 @@ async function main(): Promise<void> {
   const jpgOutput = values["jpg-out"] ??
     path.join(path.dirname(output), `${baseName}.jpg`);
   let jpgBytes = 0;
+  let jpgFailed = false;
+  const jpgWarnings: string[] = [];
   if (wantJpg && !dryRun) {
     try {
       jpgBytes = await renderJpg(
@@ -761,7 +796,10 @@ async function main(): Promise<void> {
         jpgOutput,
       );
     } catch (err) {
-      throw new Error(`生成边界图片失败: ${errorMessage(err)}`);
+      // 影像拉取失败不影响矢量文件：ZIP 已经落盘，
+      // 退出码保持 0，只把失败原因作为警告报出来。
+      jpgFailed = true;
+      jpgWarnings.push(`生成边界图片失败: ${errorMessage(err)}`);
     }
   }
 
@@ -783,16 +821,20 @@ async function main(): Promise<void> {
       dh: DH,
       output,
       bytes: data.byteLength,
-      jpg: wantJpg && !dryRun ? jpgOutput : null,
+      jpg: wantJpg && !dryRun && !jpgFailed ? jpgOutput : null,
       jpgBytes,
       center,
+      zoneCandidates,
       dryRun,
-      warnings: zoneApplied && dhInput === null
-        ? [
-          `坐标缺带号，已按默认带号 ${DEFAULT_ZONE} 补全；` +
-            `如不对请用 --dh 指定正确带号`,
-        ]
-        : [],
+      warnings: [
+        ...(zoneApplied && dhInput === null
+          ? [
+            `坐标缺带号，已按默认带号 ${DEFAULT_ZONE} 补全；` +
+              `如不对请用 --dh 指定正确带号`,
+          ]
+          : []),
+        ...jpgWarnings,
+      ],
     },
     values.json === true,
     ydmjInput === null,

@@ -38,11 +38,11 @@
     "start": "node dist/cli.js"
   },
   "dependencies": {
-    "@napi-rs/canvas": "^1.2.1",
-    "@tools/shared": "workspace:*"
+    "@napi-rs/canvas": "^1.2.1"
   },
   "devDependencies": {
     "@liuxspro/create-boundary": "jsr:^0.4.0",
+    "@tools/shared": "workspace:*",
     "@types/node": "^22.20.1",
     "jszip": "^3.10.2",
     "rolldown": "^1.2.7",

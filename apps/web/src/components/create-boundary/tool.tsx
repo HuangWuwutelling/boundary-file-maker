@@ -29,6 +29,7 @@ import {
 } from "@/lib/validation";
 import { DEFAULT_ZONE } from "@/lib/cells";
 import { cn, formatBytes } from "@/lib/utils";
+import { zone_candidates } from "@tools/shared";
 import {
   build_boundary_zip,
   expand_sources,
@@ -251,7 +252,22 @@ export default function Tool() {
       : failed.preview.error;
   }, [previews]);
   const displayError = loadError ?? parseError ?? sourceError;
-  const errors = useMemo(() => validateFields(form), [form]);
+  // 坐标自带带号时，手填的带号必须与之一致（坐标缺带号、补出来的不算冲突）
+  const coordinateZone = preview.zoneInferred ? null : shp?.DH ?? null;
+  const errors = useMemo(
+    () => validateFields(form, coordinateZone),
+    [form, coordinateZone],
+  );
+
+  // 坐标缺带号时，带号在数学上无法反推 —— 列出各候选带号对应的推算经纬度，
+  // 让用户对照地名挑，而不是默认一个可能差 3° 的带号。
+  const zoneCandidates = useMemo(() => {
+    const csvTexts = sources
+      .filter((item) => item.format === "csv")
+      .map((item) => item.text);
+    if (csvTexts.length === 0) return [];
+    return zone_candidates(csvTexts.join("\n\n"));
+  }, [sources]);
 
   useEffect(() => {
     if (sources.length === 0) {
@@ -871,7 +887,33 @@ export default function Tool() {
                 )
                 : null}
               error={showError("dh")}
-              note={shp && !form.dh.trim()
+              note={zoneCandidates.length > 0
+                ? (
+                  <div className="space-y-1 pt-1">
+                    <p className="text-[11px] text-muted-foreground">
+                      坐标缺带号，带号无法从数据反推。对照地名选一档（每档差 3° 经度）：
+                    </p>
+                    <div className="flex max-h-24 flex-wrap gap-1 overflow-y-auto">
+                      {zoneCandidates.map((candidate) => (
+                        <button
+                          key={candidate.zone}
+                          type="button"
+                          className={cn(
+                            "rounded border px-1.5 py-0.5 font-mono text-[11px] tabular-nums transition-colors",
+                            zoneValue === candidate.zone
+                              ? "border-primary bg-primary/10 text-primary"
+                              : "border-border text-muted-foreground hover:bg-accent",
+                          )}
+                          onClick={() => setField("dh", String(candidate.zone))}
+                          title={`带号 ${candidate.zone}：经度 ${candidate.lon.toFixed(4)}°，纬度 ${candidate.lat.toFixed(4)}°`}
+                        >
+                          {candidate.zone} · {candidate.lon.toFixed(2)}°
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )
+                : shp && !form.dh.trim()
                 ? (
                   <p className="text-[11px] text-muted-foreground">
                     留空自动计算：{shp.DH}
