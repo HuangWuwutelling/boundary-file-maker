@@ -12,6 +12,7 @@
 
 import { split_csv_blocks } from "./csv-blocks.ts";
 import {
+  DEFAULT_ZONE,
   is_number,
   normalize_csv_columns,
   parse_pair,
@@ -79,6 +80,15 @@ function zone_less_points(block: string): Array<[number, number]> | null {
 }
 
 /**
+ * 3 度带的中央经线
+ *
+ * 与 @liuxspro/geo 的 get_cgcs2000_wkt 一致：cm = 75 + (zone - 25) × 3。
+ */
+function central_meridian(zone: number): number {
+  return 75 + (zone - 25) * 3;
+}
+
+/**
  * 列出坐标缺带号时的候选带号及其推算经纬度。
  *
  * @param text CSV 坐标文本（可含空行分隔的多块区域）
@@ -97,31 +107,37 @@ export function zone_candidates(text: string): ZoneCandidate[] {
   }
   if (point_blocks.length === 0) return [];
 
+  // 各带号之间只是**经度整体平移**（中央经线每档差 3°，假东值同步差 1,000,000），
+  // 投影后的几何形状完全一样 —— 所以只按默认带号算一次，再整体平移。
+  // 21 个带号各算一遍在几百个点的地块上要 1.7 秒，网页上会卡住主线程。
+  const rings: LonLat[][] = [];
+  for (const points of point_blocks) {
+    const ring: LonLat[] = [];
+    for (const [x, y] of points) {
+      try {
+        ring.push(cgcs_to_lonlat(DEFAULT_ZONE * 1_000_000 + x, y));
+      } catch {
+        ring.length = 0;
+        break;
+      }
+    }
+    if (ring.length >= 3) rings.push(ring);
+  }
+  if (rings.length === 0) return [];
+
+  // 优先用地块内部点（与界面显示的「中心点」一致），退化时退回第一个点
+  const center = interior_point_of(rings.map((ring) => [ring]));
+  const [base_lon, lat] = center ?? rings[0][0];
+  // 相对中央经线的偏移与带号无关（纬度不受带号影响）
+  const delta = base_lon - central_meridian(DEFAULT_ZONE);
+
   const candidates: ZoneCandidate[] = [];
   for (let zone = ZONE_MIN; zone <= ZONE_MAX; zone++) {
-    const rings: LonLat[][] = [];
-    for (const points of point_blocks) {
-      const ring: LonLat[] = [];
-      for (const [x, y] of points) {
-        try {
-          ring.push(cgcs_to_lonlat(zone * 1_000_000 + x, y));
-        } catch {
-          // 这个带号解不出来，跳过这一块
-          ring.length = 0;
-          break;
-        }
-      }
-      if (ring.length >= 3) rings.push(ring);
-    }
-    if (rings.length === 0) continue;
-
-    // 优先用地块内部点（与界面显示的「中心点」一致），
-    // 退化时退回第一个点。
-    const center = interior_point_of(rings.map((ring) => [ring]));
-    const fallback = rings[0][0];
-    const [lon, lat] = center ?? fallback;
-    candidates.push({ zone, lon, lat });
+    candidates.push({
+      zone,
+      lon: central_meridian(zone) + delta,
+      lat,
+    });
   }
-
   return candidates;
 }
