@@ -1,5 +1,9 @@
 import { DEFAULT_ZONE, normalize_csv, parse_pair } from "./cells.ts";
-import { split_csv_blocks } from "@tools/shared";
+import {
+  implicit_ring_ranges,
+  same_coordinate,
+  split_csv_blocks,
+} from "@tools/shared";
 import {
   cgcsToLonLat,
   isInsideChina,
@@ -125,10 +129,23 @@ function parse_block(text: string, zone: number): BlockResult {
 }
 
 /**
+ * 把一块里的「重复首点」隐式闭环拆成多个环。
+ *
+ * 空行是显式分隔符，测量软件更常用「每块区域用重复首点闭合」。
+ * 后者不会被空行分开，几块区域会被连成一个自交环 ——
+ * 预览与最终产物必须一致，所以这里按同样的规则拆。
+ */
+function split_implicit_rings(points: LonLat[]): LonLat[][] {
+  const ranges = implicit_ring_ranges(points, same_coordinate);
+  if (ranges.length <= 1) return [points];
+  return ranges.map((range) => points.slice(range.start, range.end + 1));
+}
+
+/**
  * 解析 CSV，产出用于地图展示的经纬度点。
  *
  * 同一个地块可能有几块互不相连的区域，用**空行**分隔，
- * 每块解析成一个环。
+ * 每块解析成一个环；块内用「重复首点」闭合的区域也会拆开。
  *
  * @param text 坐标文本
  * @param zone 坐标缺带号时使用的带号（来自界面的 DH）
@@ -149,7 +166,9 @@ export function parseCsvPoints(
 
   for (const block of blocks) {
     const parsed = parse_block(block, zone);
-    if (parsed.ring.length > 0) rings.push(parsed.ring);
+    if (parsed.ring.length > 0) {
+      rings.push(...split_implicit_rings(parsed.ring));
+    }
     mode ??= parsed.mode;
     detected_zone ??= parsed.zone;
     error ??= parsed.error;

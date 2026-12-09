@@ -31,6 +31,7 @@ import { DEFAULT_ZONE } from "@/lib/cells";
 import { cn, formatBytes } from "@/lib/utils";
 import { zone_candidates } from "@tools/shared";
 import {
+  assert_no_self_intersection,
   build_boundary_zip,
   expand_sources,
   type Fields,
@@ -292,6 +293,8 @@ export default function Tool() {
             zoneValue,
           ),
         );
+        // 自交环当场拦住：预览阶段就报出来，不用等到点「生成」
+        assert_no_self_intersection(result.shp);
         if (cancelled) return;
         setShp(result);
         setParseError(null);
@@ -503,6 +506,9 @@ export default function Tool() {
         BZ: form.bz.trim() || null,
       };
       const base_name = `${form.stage}${form.dkdm.trim()}`;
+
+      // 0. 拓扑检查：自交环的面积属性不可信，直接拦住不出文件
+      assert_no_self_intersection(shp.shp);
 
       // 1. 矢量文件 ZIP：同名文件夹里套 Shapefile 五件套
       const zip_data = await build_boundary_zip(base_name, fields, shp.shp);

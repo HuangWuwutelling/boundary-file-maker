@@ -7,7 +7,14 @@ import {
   kml_to_shp,
 } from "@jsr/liuxspro__create-boundary";
 import { DEFAULT_ZONE, normalize_csv } from "./cells.ts";
-import { csv_file_name, split_csv_blocks } from "@tools/shared";
+import {
+  csv_file_name,
+  find_ring_crossings,
+  read_shp_rings,
+  self_intersection_message,
+  split_csv_blocks,
+  split_implicit_rings,
+} from "@tools/shared";
 
 export {
   csv_to_shp,
@@ -30,6 +37,7 @@ export interface SourceInput {
  * 把输入源展开成核心库能吃的文件列表。
  *
  * CSV 里**空行分隔**的互不相连区域会拆成多个文件；
+ * 块内用「重复首点」闭合的区域也会按闭合位置拆开。
  * 核心库把它们合并成同一个 MultiPolygon，最终 shp 里仍然只有
  * **一条记录**（多个 part），DBF 也只有一行 —— 符合地块系统按地块一行的要求。
  */
@@ -44,11 +52,18 @@ export function expand_sources(
       files.push({ name: source.name, content: source.content });
       continue;
     }
+
     const blocks = split_csv_blocks(source.content);
-    blocks.forEach((block, index) => {
+    const expanded: string[] = [];
+    for (const block of blocks) {
+      const normalized = normalize_csv(block, zone).text;
+      expanded.push(...split_implicit_rings(normalized).blocks);
+    }
+
+    expanded.forEach((block, index) => {
       files.push({
-        name: csv_file_name(source.name, index, blocks.length),
-        content: normalize_csv(block, zone).text,
+        name: csv_file_name(source.name, index, expanded.length),
+        content: block,
       });
     });
   }
@@ -72,11 +87,27 @@ export async function build_boundary_zip(
   return shp.to_zip(base_name, base_name);
 }
 
+/**
+ * 拓扑检查：自交环直接拦住。
+ *
+ * 自交环的面积属性不可信 —— 叉积在桥边上互相抵消，算出来的数看着正常，
+ * 上传后系统拒收。与其放行一个错的文件，不如报错让用户改坐标表。
+ */
+export function assert_no_self_intersection(shp: ShpResult["shp"]): void {
+  const crossings = find_ring_crossings(read_shp_rings(shp.shp));
+  if (crossings.length > 0) {
+    throw new Error(self_intersection_message(crossings));
+  }
+}
+
 
 /** 把库抛出的英文/内部错误补充成可操作的提示 */
 export function friendlyError(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
 
+  if (/处自交/.test(message)) {
+    return message;
+  }
   if (/缺失带号|位数不足8位|没有带号/.test(message)) {
     return `${message}。投影坐标的 X 需为 8 位（前两位为带号 25~45），也可以直接使用经纬度坐标。`;
   }

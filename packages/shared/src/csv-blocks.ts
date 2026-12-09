@@ -1,3 +1,10 @@
+import { parse_pair } from "./csv-normalize.ts";
+import {
+  implicit_ring_ranges,
+  same_coordinate,
+  type Coordinate,
+} from "./topology.ts";
+
 /**
  * 按空行把 CSV 拆成若干块。
  *
@@ -50,4 +57,52 @@ export function csv_file_name(name: string, index: number, total: number): strin
     base = dot > 0 ? `${name.slice(0, dot)}.csv` : `${name}.csv`;
   }
   return total > 1 ? with_index(base, index) : base;
+}
+
+/** 隐式闭环拆分的结果 */
+export interface ImplicitRingSplit {
+  /** 拆出来的块（文本） */
+  blocks: string[];
+  /** 切了几刀（0 表示原样返回） */
+  splits: number;
+}
+
+/**
+ * 把一块里的「重复首点」隐式闭环拆成多块。
+ *
+ * 空行是显式的分隔符，但测量软件更常用「每块区域用重复首点闭合」——
+ * 后者不会被空行分开，几块区域会被连成一个自交环，面积属性也跟着错。
+ *
+ * 这里按数据本来的语义把它拆开：**顶点坐标精确落在同一处**（1 微米内）
+ * 意味着这块区域在此闭合。坐标只读不改，拆出来的块仍原样的坐标。
+ *
+ * 传入的文本应已归一化（补齐序号、纠正列序、补好带号），
+ * 这样同一处坐标在文本里的写法一致，比较才准。
+ */
+export function split_implicit_rings(block: string): ImplicitRingSplit {
+  const lines = block.split(/\r?\n/);
+  const rows: { line: number; pair: Coordinate }[] = [];
+
+  lines.forEach((line, index) => {
+    const pair = parse_pair(line);
+    if (pair) rows.push({ line: index, pair });
+  });
+
+  if (rows.length < 4) return { blocks: [block], splits: 0 };
+
+  const ranges = implicit_ring_ranges(
+    rows.map((row) => row.pair),
+    same_coordinate,
+  );
+  if (ranges.length <= 1) return { blocks: [block], splits: 0 };
+
+  const blocks = ranges.map((range, index) => {
+    const first = rows[range.start].line;
+    const last = rows[range.end].line;
+    // 表头（首行不是坐标）跟着第一块走
+    const head = index === 0 ? lines.slice(0, first) : [];
+    return [...head, ...lines.slice(first, last + 1)].join("\n");
+  });
+
+  return { blocks, splits: ranges.length - 1 };
 }

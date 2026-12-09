@@ -12,20 +12,23 @@ import {
   cgcs_to_lonlat,
   csv_file_name,
   DEFAULT_ZONE,
+  find_ring_crossings,
   interior_point_of,
   is_number,
   normalize_csv,
+  read_shp_rings,
   render_boundary_jpeg,
+  self_intersection_message,
   type Stage,
   split_cells,
   split_csv_blocks,
+  split_implicit_rings,
   STAGES,
   zone_candidates,
   type ZoneCandidate,
 } from "@tools/shared";
 import {
   load_node_backend,
-  read_shp_rings,
   shp_rings_to_lonlat,
 } from "./imagery-node.ts";
 
@@ -463,6 +466,9 @@ interface LoadedFile {
  *
  * 核心库会把它们合并成同一个 MultiPolygon —— 最终 shp 里是
  * 同一条记录的多个 part，属性表只有一行。
+ *
+ * 块内再按「重复首点」的隐式闭环拆一次：测量软件常用这种方式闭合
+ * 每块区域，不拆的话几块区域会被连成一个自交环，面积属性也跟着错。
  */
 function pushCsvBlocks(
   loaded: LoadedFile[],
@@ -470,21 +476,30 @@ function pushCsvBlocks(
   name: string,
   dir: string,
   zone: number,
-): boolean {
+): { zone_applied: boolean; implicit_splits: number } {
   // 先归一化：两列补序号、缺带号按带号补全，之后才是 3 列的坐标表
   const normalized = normalize_csv(text, zone);
   const blocks = split_csv_blocks(normalized.text);
-  blocks.forEach((block) => checkCsvColumns(block, name));
-  blocks.forEach((block, index) => {
+
+  const expanded: string[] = [];
+  let implicitSplits = 0;
+  for (const block of blocks) {
+    const split = split_implicit_rings(block);
+    implicitSplits += split.splits;
+    expanded.push(...split.blocks);
+  }
+
+  expanded.forEach((block) => checkCsvColumns(block, name));
+  expanded.forEach((block, index) => {
     loaded.push({
       file: {
-        name: csv_file_name(name, index, blocks.length),
+        name: csv_file_name(name, index, expanded.length),
         content: block,
       },
       dir,
     });
   });
-  return normalized.zone_applied;
+  return { zone_applied: normalized.zone_applied, implicit_splits: implicitSplits };
 }
 
 async function loadFiles(
@@ -493,10 +508,12 @@ async function loadFiles(
 ): Promise<{
   files: LoadedFile[];
   zoneApplied: boolean;
+  implicitSplits: number;
   zoneCandidates: ZoneCandidate[];
 }> {
   const loaded: LoadedFile[] = [];
   let zoneApplied = false;
+  let implicitSplits = 0;
   // 原始 CSV 文本：候选带号要在补带号之前算
   const rawCsvTexts: string[] = [];
 
@@ -511,8 +528,9 @@ async function loadFiles(
         const text = decodeText(bytes);
         if (format === "csv") {
           rawCsvTexts.push(text);
-          zoneApplied = pushCsvBlocks(loaded, text, name, process.cwd(), zone) ||
-            zoneApplied;
+          const result = pushCsvBlocks(loaded, text, name, process.cwd(), zone);
+          zoneApplied = result.zone_applied || zoneApplied;
+          implicitSplits += result.implicit_splits;
         } else {
           loaded.push({ file: { name, content: text }, dir: process.cwd() });
         }
@@ -539,8 +557,9 @@ async function loadFiles(
     const text = decodeText(buffer);
     if (format === "csv") {
       rawCsvTexts.push(text);
-      zoneApplied = pushCsvBlocks(loaded, text, arg, path.dirname(arg), zone) ||
-        zoneApplied;
+      const result = pushCsvBlocks(loaded, text, arg, path.dirname(arg), zone);
+      zoneApplied = result.zone_applied || zoneApplied;
+      implicitSplits += result.implicit_splits;
     } else {
       loaded.push({ file: { name: arg, content: text }, dir: path.dirname(arg) });
     }
@@ -549,6 +568,7 @@ async function loadFiles(
   return {
     files: loaded,
     zoneApplied,
+    implicitSplits,
     zoneCandidates: zone_candidates(rawCsvTexts.join("\n\n")),
   };
 }
@@ -707,7 +727,12 @@ async function main(): Promise<void> {
   });
 
   // ── 数据阶段（退出码 1）────────────────────────────────
-  const { files: loaded, zoneApplied, zoneCandidates } = await loadFiles(
+  const {
+    files: loaded,
+    zoneApplied,
+    implicitSplits,
+    zoneCandidates,
+  } = await loadFiles(
     positionals,
     dhInput ?? DEFAULT_ZONE,
   );
@@ -721,6 +746,13 @@ async function main(): Promise<void> {
   }
 
   const { YDMJ: autoYDMJ, DH: autoDH, shp } = boundary;
+
+  // 拓扑检查：自交环的面积属性不可信，直接拦住，不生成文件。
+  // 检查放在写盘之前 —— 已经写出去的文件用户还得手动删。
+  const crossings = find_ring_crossings(read_shp_rings(shp.shp));
+  if (crossings.length > 0) {
+    throw new Error(self_intersection_message(crossings));
+  }
 
   if (!Number.isFinite(autoYDMJ) || autoYDMJ < MIN_AREA) {
     throw new Error(
@@ -832,6 +864,12 @@ async function main(): Promise<void> {
           ? [
             `坐标缺带号，已按默认带号 ${DEFAULT_ZONE} 补全；` +
               `如不对请用 --dh 指定正确带号`,
+          ]
+          : []),
+        ...(implicitSplits > 0
+          ? [
+            `检测到 ${implicitSplits} 处「重复首点」的隐式闭环，` +
+              `已按闭合位置拆成独立区域`,
           ]
           : []),
         ...jpgWarnings,
