@@ -20,6 +20,13 @@ test("没有空行时只有一块", () => {
   assert.deepEqual(split_csv_blocks("a\nb\nc"), ["a\nb\nc"]);
 });
 
+test("Excel 写成 `,,` 的空行也当分隔符", () => {
+  const blocks = split_csv_blocks("编号,X,Y\n1,2,3\n,,\n1,4,5");
+  assert.equal(blocks.length, 2);
+  assert.equal(blocks[0], "编号,X,Y\n1,2,3");
+  assert.equal(blocks[1], "1,4,5");
+});
+
 test("忽略首尾空行与连续空行", () => {
   assert.deepEqual(split_csv_blocks("\n\na\n\n\nb\n\n"), ["a", "b"]);
 });

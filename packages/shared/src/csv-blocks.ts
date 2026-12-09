@@ -1,4 +1,4 @@
-import { parse_pair } from "./csv-normalize.ts";
+import { is_blank_row, parse_pair } from "./csv-normalize.ts";
 import {
   implicit_ring_ranges,
   same_coordinate,
@@ -11,6 +11,8 @@ import {
  * 空行用来分隔同一个地块里**互不相连**的区域 ——
  * 每块独立成一个多边形，最终在 shp 里是同一条记录的多个 part。
  * 表头只跟着第一块，后面的块直接从数据行开始。
+ *
+ * 「空行」包括真空行和全空单元格的行（Excel 另存 CSV 时写成 `,,`）。
  */
 export function split_csv_blocks(text: string): string[] {
   const lines = text.replace(/^﻿/, "").split(/\r?\n/);
@@ -18,7 +20,7 @@ export function split_csv_blocks(text: string): string[] {
   let current: string[] = [];
 
   for (const line of lines) {
-    if (line.trim() === "") {
+    if (is_blank_row(line)) {
       if (current.length > 0) {
         blocks.push(current.join("\n"));
         current = [];

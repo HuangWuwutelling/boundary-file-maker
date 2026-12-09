@@ -26,6 +26,24 @@ test("补带号后仍能按空行拆成两块", () => {
   assert.equal(blocks.length, 2, "应拆成两块");
 });
 
+test("Excel 的 `,,` 空行在补带号后仍当分隔符", () => {
+  const excel = ZONE_LESS_MULTI.replace("\n\n", "\n,,\n");
+  const result = normalize_csv(excel, 37);
+  const blocks = split_csv_blocks(result.text);
+  assert.equal(blocks.length, 2, "应拆成两块");
+  assert.ok(
+    blocks.every((block) => !block.includes(",,")),
+    `全空行不该留在数据块里:\n${result.text}`,
+  );
+});
+
+test("全空行不算数据行（表头判定不受影响）", () => {
+  const excel = "编号,X,Y\n1,2,3\n,,\n1,4,5";
+  const result = normalize_csv(excel, 38);
+  assert.ok(result.text.includes("编号,X,Y"), result.text);
+  assert.equal(split_csv_blocks(result.text).length, 2);
+});
+
 test("补带号把 6 位 X 补成 8 位", () => {
   const result = normalize_csv(ZONE_LESS_MULTI, 37);
   assert.ok(result.text.includes("37489389.1717"), result.text);

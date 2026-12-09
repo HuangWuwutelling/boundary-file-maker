@@ -47,6 +47,22 @@ export function parse_pair(line: string): [number, number] | null {
 }
 
 /**
+ * 一行是不是「空行」
+ *
+ * Excel 另存的 CSV 里，空行会被写成三个空单元格（`,,`）而不是真空行；
+ * 从 Excel 复制到文本编辑器也可能留下全空的一行。
+ * 两种都当成分隔符 —— 否则 `,,` 会被当成数据行，
+ * 报「第 N 行不是有效的坐标行（需要 3 列）」。
+ */
+export function is_blank_row(line: string): boolean {
+  if (line.trim() === "") {
+    return true;
+  }
+  const cells = split_cells(line);
+  return cells.length > 0 && cells.every((cell) => cell.trim() === "");
+}
+
+/**
  * 两列数据补一列序号
  *
  * 从 Excel / 全站仪导出的坐标常只有 X、Y 两列，而解析按「第 2、3 列」取坐标，
@@ -58,7 +74,7 @@ export function normalize_csv_columns(text: string): string {
   const lines = text.replace(/^﻿/, "").split(/\r?\n/);
 
   // 空行是「互不相连的区域」之间的分隔符，必须原样保留
-  const dataRows = lines.filter((line) => line.trim() !== "");
+  const dataRows = lines.filter((line) => !is_blank_row(line));
   if (dataRows.length === 0) {
     return text;
   }
@@ -74,7 +90,7 @@ export function normalize_csv_columns(text: string): string {
   const out: string[] = [];
   let rowIndex = 0;
   for (const line of lines) {
-    if (line.trim() === "") {
+    if (is_blank_row(line)) {
       out.push(line);
       continue;
     }
@@ -122,7 +138,7 @@ const in_range = (value: number, [min, max]: [number, number]) =>
  */
 function apply_lonlat_order(text: string): string {
   const lines = text.split("\n");
-  const firstData = lines.findIndex((line) => line.trim() !== "");
+  const firstData = lines.findIndex((line) => !is_blank_row(line));
   if (firstData < 0) {
     return text;
   }
@@ -134,7 +150,7 @@ function apply_lonlat_order(text: string): string {
   const out: string[] = [];
   let dataIndex = 0;
   for (const line of lines) {
-    if (line.trim() === "") {
+    if (is_blank_row(line)) {
       out.push(line);
       continue;
     }
@@ -184,7 +200,7 @@ function apply_zone(
   zone: number,
 ): { text: string; applied: boolean } {
   const lines = text.split("\n");
-  const firstData = lines.findIndex((line) => line.trim() !== "");
+  const firstData = lines.findIndex((line) => !is_blank_row(line));
   if (firstData < 0) {
     return { text, applied: false };
   }
@@ -196,7 +212,7 @@ function apply_zone(
   const out: string[] = [];
   let dataIndex = 0;
   for (const line of lines) {
-    if (line.trim() === "") {
+    if (is_blank_row(line)) {
       out.push(line);
       continue;
     }

@@ -1,6 +1,7 @@
 import { DEFAULT_ZONE, normalize_csv, parse_pair } from "./cells.ts";
 import {
   implicit_ring_ranges,
+  is_blank_row,
   same_coordinate,
   split_csv_blocks,
 } from "@tools/shared";
@@ -54,7 +55,8 @@ function parse_block(text: string, zone: number): BlockResult {
     .replace(/^﻿/, "")
     .split(/\r?\n/)
     .map((line) => line.trim())
-    .filter(Boolean);
+    // 空行（含 Excel 写成 `,,` 的全空行）只作分隔，不算数据行
+    .filter((line) => !is_blank_row(line));
 
   if (lines.length === 0) {
     return {
@@ -81,7 +83,7 @@ function parse_block(text: string, zone: number): BlockResult {
     if (!pair) {
       error ??= `第 ${
         index + (has_header ? 2 : 1)
-      } 行不是有效的坐标行（需要 3 列：编号、X、Y）`;
+      } 行不是有效的坐标行（需要 3 列：编号、X、Y，且第 2、3 列要是数字）`;
       return;
     }
     rowCount += 1;

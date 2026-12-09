@@ -43,6 +43,20 @@ test("split_csv_blocks：空行把 CSV 拆成多块", () => {
   assert.equal(blocks[1].split("\n").length, 6); // 6 行，无表头
 });
 
+test("split_csv_blocks：Excel 写成 `,,` 的空行也当分隔符", () => {
+  const excel = MULTI_CSV.replace("\n\n", "\n,,\n");
+  const blocks = split_csv_blocks(excel);
+  assert.equal(blocks.length, 2);
+  assert.ok(!blocks.some((block) => block.includes(",,")));
+});
+
+test("预览：Excel 的 `,,` 空行不报错", () => {
+  const excel = MULTI_CSV.replace("\n\n", "\n,,\n");
+  const preview = preview_source("csv", excel, 39);
+  assert.equal(preview.error, null);
+  assert.equal(preview.polygons.length, 2);
+});
+
 test("split_csv_blocks：没有空行时只有一块", () => {
   const blocks = split_csv_blocks("a\nb\nc");
   assert.deepEqual(blocks, ["a\nb\nc"]);
