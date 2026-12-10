@@ -32,10 +32,10 @@ import { cn, formatBytes } from "@/lib/utils";
 import { zone_candidates } from "@tools/shared";
 import {
   assert_no_self_intersection,
+  build_boundary_geometry,
   build_boundary_zip,
   expand_sources,
   type Fields,
-  files_to_shp,
   friendlyError,
   get_kml_from_kmz,
   save_files,
@@ -253,6 +253,11 @@ export default function Tool() {
       : failed.preview.error;
   }, [previews]);
   const displayError = loadError ?? parseError ?? sourceError;
+  // 挡住生成的问题：自交环、绕向与包含关系矛盾、段间重叠
+  const blockingIssues = useMemo(
+    () => preview.diagnostics.filter((issue) => issue.blocking),
+    [preview.diagnostics],
+  );
   // 坐标自带带号时，手填的带号必须与之一致（坐标缺带号、补出来的不算冲突）
   const coordinateZone = preview.zoneInferred ? null : shp?.DH ?? null;
   const errors = useMemo(
@@ -283,7 +288,8 @@ export default function Tool() {
 
     const timer = setTimeout(async () => {
       try {
-        const result = await files_to_shp(
+        // 外环 + 洞：落在外环内部的环按洞写出，面积扣除
+        const { result } = await build_boundary_geometry(
           expand_sources(
             sources.map((item) => ({
               name: item.name ?? `粘贴数据.${item.format}`,
@@ -765,6 +771,43 @@ export default function Tool() {
               <p>{displayError}</p>
             </div>
           )}
+
+          {preview.diagnostics.length > 0 && (
+            <div className="mt-3 rounded-md border bg-muted/60 px-3 py-2 text-xs">
+              <div className="flex items-center gap-1.5 font-medium text-foreground">
+                {blockingIssues.length > 0
+                  ? <CircleAlert className="size-3.5 text-destructive" />
+                  : <CircleAlert className="size-3.5 text-amber-500" />}
+                {preview.diagnostics.length} 处需要留意
+                {blockingIssues.length > 0 && "（先改掉再生成）"}
+              </div>
+              <ul className="mt-2 space-y-2">
+                {preview.diagnostics.map((issue, index) => (
+                  <li
+                    key={index}
+                    className={
+                      "border-l-2 pl-2 " +
+                      (issue.blocking ? "border-destructive" : "border-amber-500")
+                    }
+                  >
+                    <p className="text-foreground">{issue.message}</p>
+                    <p className="mt-0.5 text-muted-foreground">
+                      {issue.suggestion}
+                    </p>
+                    {issue.lines.length > 0 && (
+                      <p className="mt-0.5 text-[11px] text-muted-foreground">
+                        第 {issue.lines[0]}
+                        {issue.lines.length > 1
+                          ? `–${issue.lines[issue.lines.length - 1]}`
+                          : ""}{" "}
+                        行
+                      </p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </section>
 
         {/* 地块信息 */}
@@ -1013,7 +1056,7 @@ export default function Tool() {
             size="lg"
             className="mt-3 w-full border border-blue-600/35 bg-sky-400/30 text-blue-700 shadow-none hover:bg-blue-500/40 hover:text-blue-800"
             onClick={handleGenerate}
-            disabled={busy || parsing}
+            disabled={busy || parsing || blockingIssues.length > 0}
           >
             {busy ? <LoaderCircle className="animate-spin" /> : <Download />}
             {busy ? "正在生成…" : "生成边界文件"}
@@ -1076,6 +1119,7 @@ export default function Tool() {
               polygons={preview.polygons}
               center={preview.center}
               fitToken={fitToken}
+              diagnostics={preview.diagnostics}
             />
 
             <div className="pointer-events-none absolute left-3 top-3">

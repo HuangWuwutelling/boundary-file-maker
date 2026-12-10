@@ -5,15 +5,20 @@ import {
   files_to_shp,
   get_kml_from_kmz,
   kml_to_shp,
+  polygon_to_shp,
 } from "@jsr/liuxspro__create-boundary";
 import { DEFAULT_ZONE, normalize_csv } from "./cells.ts";
 import {
+  build_multi_polygon,
   csv_file_name,
   find_ring_crossings,
+  group_rings,
+  parse_ring_rows,
   read_shp_rings,
   self_intersection_message,
   split_csv_blocks,
   split_implicit_rings,
+  type Issue,
 } from "@tools/shared";
 
 export {
@@ -98,6 +103,50 @@ export function assert_no_self_intersection(shp: ShpResult["shp"]): void {
   if (crossings.length > 0) {
     throw new Error(self_intersection_message(crossings));
   }
+}
+
+/**
+ * 生成边界几何：外环 + 洞
+ *
+ * 上游库把每段环都当成独立的面写出，洞的绕向会丢（见 shared/multi-polygon.ts）。
+ * 所以这里自己走一遍：
+ * 1. 先让上游库把每段环转成投影坐标（它那套转换不动）；
+ * 2. 按**包含关系**分组：落在外环内部的环是洞；
+ * 3. 用「外环 + 洞」重新组装再写盘，面积按洞扣除。
+ *
+ * 绕向与包含关系矛盾时**报错让人改数据**，不自动纠正 ——
+ * 自动改意味着工具悄悄改了用户坐标表的语义。
+ *
+ * KML / KMZ 输入不走这条：上游库那条路本来就认内环。
+ */
+export async function build_boundary_geometry(
+  files: { name: string; content: string }[],
+): Promise<{ result: ShpResult; issues: Issue[] }> {
+  const only_csv = files.every((file) =>
+    file.name.toLowerCase().endsWith(".csv")
+  );
+  if (!only_csv) {
+    return { result: await files_to_shp(files), issues: [] };
+  }
+
+  const rows = files.map((file) => parse_ring_rows(file.content));
+  const { groups, issues } = group_rings(rows);
+  const blocking = issues.filter((issue) => issue.blocking);
+  if (blocking.length > 0) {
+    throw new Error(
+      blocking.map((issue) => `${issue.message}。${issue.suggestion}`).join("\n"),
+    );
+  }
+
+  const first = await files_to_shp(files);
+  const projected = read_shp_rings(first.shp.shp);
+  // 最终产物上的自交检查：检的是真要写出去的那个文件
+  const crossings = find_ring_crossings(projected);
+  if (crossings.length > 0) {
+    throw new Error(self_intersection_message(crossings));
+  }
+  const result = await polygon_to_shp(build_multi_polygon(groups, projected));
+  return { result, issues };
 }
 
 

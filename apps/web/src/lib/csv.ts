@@ -1,9 +1,13 @@
 import { DEFAULT_ZONE, normalize_csv, parse_pair } from "./cells.ts";
 import {
+  detect_ring_issues,
   implicit_ring_ranges,
   is_blank_row,
+  parse_row,
   same_coordinate,
-  split_csv_blocks,
+  split_csv_blocks_indexed,
+  type CoordinateRow,
+  type Issue,
 } from "@tools/shared";
 import {
   cgcsToLonLat,
@@ -17,21 +21,27 @@ export type CoordinateMode = "lonlat" | "projected";
 export interface CsvParseResult {
   /** 每个互不相连区域一个环（CSV 里用空行分隔） */
   rings: LonLat[][];
+  /** 与 rings 一一对应的原始坐标行（带序号与行号） */
+  ringRows: CoordinateRow[][];
   mode: CoordinateMode | null;
   zone: number | null;
   error: string | null;
   rowCount: number;
   /** 坐标本身缺带号，已按界面上的 DH 补全 */
   zoneInferred: boolean;
+  /** 几何问题清单（自交、洞、绕向矛盾等） */
+  diagnostics: Issue[];
 }
 
 const EMPTY: CsvParseResult = {
   rings: [],
+  ringRows: [],
   mode: null,
   zone: null,
   error: null,
   rowCount: 0,
   zoneInferred: false,
+  diagnostics: [],
 };
 
 const intDigits = (value: number) =>
@@ -39,6 +49,8 @@ const intDigits = (value: number) =>
 
 interface BlockResult {
   ring: LonLat[];
+  /** 与 ring 一一对应的原始坐标行（带序号与行号） */
+  rows: CoordinateRow[];
   mode: CoordinateMode | null;
   zone: number | null;
   error: string | null;
@@ -48,19 +60,23 @@ interface BlockResult {
 
 /**
  * 解析一个坐标块（空行分隔的一段），产出用于地图展示的经纬度点。
+ *
+ * 每一行都带着序号与行号 —— 报错和图上标记要指到具体哪一行、哪一个序号。
  */
-function parse_block(text: string, zone: number): BlockResult {
+function parse_block(text: string, zone: number, startLine: number): BlockResult {
   const normalized = normalize_csv(text, zone);
-  const lines = normalized.text
-    .replace(/^﻿/, "")
-    .split(/\r?\n/)
-    .map((line) => line.trim())
+  const rawLines = normalized.text.replace(/^﻿/, "").split(/\r?\n/);
+  const lines: { text: string; line: number }[] = [];
+  rawLines.forEach((line, index) => {
     // 空行（含 Excel 写成 `,,` 的全空行）只作分隔，不算数据行
-    .filter((line) => !is_blank_row(line));
+    if (is_blank_row(line)) return;
+    lines.push({ text: line.trim(), line: startLine + index });
+  });
 
   if (lines.length === 0) {
     return {
       ring: [],
+      rows: [],
       mode: null,
       zone: null,
       error: null,
@@ -69,32 +85,34 @@ function parse_block(text: string, zone: number): BlockResult {
     };
   }
 
-  const has_header = parse_pair(lines[0]) === null;
+  const has_header = parse_pair(lines[0].text) === null;
   const rows = has_header ? lines.slice(1) : lines;
 
   const points: LonLat[] = [];
+  const parsedRows: CoordinateRow[] = [];
   let mode: CoordinateMode | null = null;
   let detected_zone: number | null = null;
   let error: string | null = null;
   let rowCount = 0;
 
-  rows.forEach((line, index) => {
-    const pair = parse_pair(line);
-    if (!pair) {
-      error ??= `第 ${
-        index + (has_header ? 2 : 1)
-      } 行不是有效的坐标行（需要 3 列：编号、X、Y，且第 2、3 列要是数字）`;
+  rows.forEach((item) => {
+    const row = parse_row(item.text, item.line);
+    if (!row) {
+      error ??=
+        `第 ${item.line} 行不是有效的坐标行` +
+        `（需要 3 列：编号、X、Y，且第 2、3 列要是数字）`;
       return;
     }
     rowCount += 1;
+    parsedRows.push(row);
 
     try {
       if (mode === null) {
-        mode = pair[0] < 200 ? "lonlat" : "projected";
+        mode = row.x < 200 ? "lonlat" : "projected";
       }
 
       if (mode === "lonlat") {
-        const point = normalizeLonLat(pair[0], pair[1]);
+        const point = normalizeLonLat(row.x, row.y);
         if (!isInsideChina(point)) {
           error ??= "经纬度超出中国范围，请检查列顺序与数值";
         }
@@ -102,7 +120,7 @@ function parse_block(text: string, zone: number): BlockResult {
         return;
       }
 
-      let [x, y] = pair;
+      let [x, y] = [row.x, row.y];
       if (intDigits(x) === 7) {
         [x, y] = [y, x];
       }
@@ -122,6 +140,7 @@ function parse_block(text: string, zone: number): BlockResult {
 
   return {
     ring: points,
+    rows: parsedRows,
     mode,
     zone: detected_zone,
     error,
@@ -130,17 +149,32 @@ function parse_block(text: string, zone: number): BlockResult {
   };
 }
 
+
 /**
  * 把一块里的「重复首点」隐式闭环拆成多个环。
  *
  * 空行是显式分隔符，测量软件更常用「每块区域用重复首点闭合」。
  * 后者不会被空行分开，几块区域会被连成一个自交环 ——
  * 预览与最终产物必须一致，所以这里按同样的规则拆。
+ *
+ * 拆在**原始坐标行**上做，点（经纬度）跟着同样的下标切 ——
+ * 这样每一段环都带着自己的序号，报错和图上标记才指得准。
  */
-function split_implicit_rings(points: LonLat[]): LonLat[][] {
-  const ranges = implicit_ring_ranges(points, same_coordinate);
-  if (ranges.length <= 1) return [points];
-  return ranges.map((range) => points.slice(range.start, range.end + 1));
+function split_implicit_rings(points: LonLat[], rows: CoordinateRow[]): {
+  rings: LonLat[][];
+  ringRows: CoordinateRow[][];
+} {
+  const ranges = implicit_ring_ranges(
+    rows,
+    (a, b) => same_coordinate([a.x, a.y], [b.x, b.y]),
+  );
+  if (ranges.length <= 1) {
+    return { rings: [points], ringRows: [rows] };
+  }
+  return {
+    rings: ranges.map((range) => points.slice(range.start, range.end + 1)),
+    ringRows: ranges.map((range) => rows.slice(range.start, range.end + 1)),
+  };
 }
 
 /**
@@ -156,10 +190,11 @@ export function parseCsvPoints(
   text: string,
   zone: number = DEFAULT_ZONE,
 ): CsvParseResult {
-  const blocks = split_csv_blocks(text);
+  const blocks = split_csv_blocks_indexed(text);
   if (blocks.length === 0) return EMPTY;
 
   const rings: LonLat[][] = [];
+  const ringRows: CoordinateRow[][] = [];
   let mode: CoordinateMode | null = null;
   let detected_zone: number | null = null;
   let error: string | null = null;
@@ -167,9 +202,11 @@ export function parseCsvPoints(
   let zoneInferred = false;
 
   for (const block of blocks) {
-    const parsed = parse_block(block, zone);
+    const parsed = parse_block(block.text, zone, block.startLine);
     if (parsed.ring.length > 0) {
-      rings.push(...split_implicit_rings(parsed.ring));
+      const split = split_implicit_rings(parsed.ring, parsed.rows);
+      rings.push(...split.rings);
+      ringRows.push(...split.ringRows);
     }
     mode ??= parsed.mode;
     detected_zone ??= parsed.zone;
@@ -178,12 +215,26 @@ export function parseCsvPoints(
     zoneInferred ||= parsed.zoneInferred;
   }
 
+  // 几何问题：自交、洞、绕向矛盾、段间重叠。
+  // 判定用原始坐标（相交与包含是仿射不变的），打点再换算成经纬度。
+  const toLonLat = (x: number, y: number): [number, number] | null => {
+    try {
+      if (mode === "lonlat") return normalizeLonLat(x, y);
+      return cgcsToLonLat(x, y);
+    } catch {
+      return null;
+    }
+  };
+  const diagnostics = detect_ring_issues(ringRows, toLonLat);
+
   return {
     rings,
+    ringRows,
     mode,
     zone: detected_zone,
     error,
     rowCount,
     zoneInferred,
+    diagnostics,
   };
 }

@@ -1,4 +1,5 @@
 import { parse_kml_content } from "@jsr/liuxspro__create-boundary";
+import type { Issue } from "@tools/shared";
 import { interior_point_of } from "./interior-point.ts";
 import { parseCsvPoints } from "./csv.ts";
 import type { LonLat } from "./geo.ts";
@@ -20,6 +21,8 @@ export interface PreviewData {
   center: LonLat | null;
   /** 坐标本身缺带号，已按界面上的 DH 补全 */
   zoneInferred: boolean;
+  /** 几何问题清单：自交、洞、绕向矛盾、段间重叠 */
+  diagnostics: Issue[];
 }
 
 export const EMPTY_PREVIEW: PreviewData = {
@@ -29,6 +32,7 @@ export const EMPTY_PREVIEW: PreviewData = {
   error: null,
   center: null,
   zoneInferred: false,
+  diagnostics: [],
 };
 
 function count_points(polygons: Rings[]): number {
@@ -62,6 +66,7 @@ function preview_csv(text: string, zone: number): PreviewData {
     error: parsed.error,
     center: interior_point_of(polygons),
     zoneInferred: parsed.zoneInferred,
+    diagnostics: parsed.diagnostics,
   };
 }
 
@@ -82,6 +87,7 @@ function preview_kml(text: string): PreviewData {
     error: polygons.length > 0 ? null : "KML 文件中未检测到多边形数据",
     center: interior_point_of(polygons),
     zoneInferred: false,
+    diagnostics: [],
   };
 }
 
@@ -130,6 +136,7 @@ export function combine_previews(parts: PreviewData[]): PreviewData {
     error,
     center: interior_point_of(polygons),
     zoneInferred: parts.some((part) => part.zoneInferred),
+    diagnostics: parts.flatMap((part) => part.diagnostics),
   };
 }
 

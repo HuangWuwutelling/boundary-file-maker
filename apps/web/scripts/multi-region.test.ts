@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { split_csv_blocks } from "@tools/shared";
 import { preview_source } from "../src/lib/preview.ts";
-import { expand_sources } from "../src/lib/boundary.ts";
+import { build_boundary_geometry, expand_sources } from "../src/lib/boundary.ts";
 import { files_to_shp } from "@jsr/liuxspro__create-boundary";
 
 /** 两块不相连的区域，用空行隔开 */
@@ -128,4 +128,90 @@ test("生成：多区域的面积是两块之和", async () => {
 
   assert.ok(Math.abs(result.YDMJ - single.YDMJ * 2) < 1,
     `多块面积 ${result.YDMJ} 应约为单块 ${single.YDMJ} 的两倍`);
+});
+
+/**
+ * 一块地 = 一个外环（顺时针）+ 一个洞（逆时针，在外环内部）
+ *
+ * 外环 50m × 100m = 5000 ㎡，洞 20m × 20m = 400 ㎡，扣洞后 4600 ㎡。
+ */
+const HOLE_CSV = `编号,X,Y
+1,39547200.000,3797900.000
+2,39547200.000,3798000.000
+3,39547250.000,3798000.000
+4,39547250.000,3797900.000
+5,39547200.000,3797900.000
+
+1,39547210.000,3797910.000
+2,39547230.000,3797910.000
+3,39547230.000,3797930.000
+4,39547210.000,3797930.000
+5,39547210.000,3797910.000`;
+
+/** 读出每个 part 的有向面积（负 = 顺时针外环，正 = 逆时针洞） */
+function read_part_areas(shp: Uint8Array): number[] {
+  const view = new DataView(shp.buffer, shp.byteOffset, shp.byteLength);
+  const numParts = view.getInt32(144, true);
+  const numPoints = view.getInt32(148, true);
+  const offsets: number[] = [];
+  for (let i = 0; i < numParts; i += 1) {
+    offsets.push(view.getInt32(152 + i * 4, true));
+  }
+  const base = 152 + numParts * 4;
+  const points: [number, number][] = [];
+  for (let i = 0; i < numPoints; i += 1) {
+    points.push([
+      view.getFloat64(base + i * 16, true),
+      view.getFloat64(base + i * 16 + 8, true),
+    ]);
+  }
+  const areas: number[] = [];
+  for (let i = 0; i < numParts; i += 1) {
+    const start = offsets[i];
+    const end = i + 1 < numParts ? offsets[i + 1] : numPoints;
+    let total = 0;
+    for (let j = start; j < end; j += 1) {
+      const next = j + 1 < end ? j + 1 : start;
+      const [x1, y1] = points[j];
+      const [x2, y2] = points[next];
+      total += x1 * y2 - x2 * y1;
+    }
+    areas.push(total / 2);
+  }
+  return areas;
+}
+
+test("生成：落在外环内部的环按洞写出（内环逆时针，面积扣除）", async () => {
+  const files = expand_sources([
+    { name: "地块.csv", content: HOLE_CSV, format: "csv" },
+  ], 39);
+  const { result } = await build_boundary_geometry(files);
+
+  const areas = read_part_areas(result.shp.shp);
+  assert.equal(areas.length, 2, "应是外环 + 洞两个 part");
+  assert.ok(areas[0] < 0, "外环应写成顺时针");
+  assert.ok(areas[1] > 0, "洞应写成逆时针");
+
+  // 面积 = 外环 5000 - 洞 400
+  assert.ok(
+    Math.abs(result.YDMJ - 4600) < 1,
+    `扣洞后的面积应为 4600，实际 ${result.YDMJ}`,
+  );
+});
+
+test("生成：洞的绕向与包含关系矛盾时报错让人改", async () => {
+  const wrong = HOLE_CSV.replace(
+    "1,39547210.000,3797910.000\n2,39547230.000,3797910.000\n" +
+      "3,39547230.000,3797930.000\n4,39547210.000,3797930.000",
+    "1,39547210.000,3797910.000\n2,39547210.000,3797930.000\n" +
+      "3,39547230.000,3797930.000\n4,39547230.000,3797910.000",
+  );
+  const files = expand_sources([
+    { name: "地块.csv", content: wrong, format: "csv" },
+  ], 39);
+  await assert.rejects(
+    () => build_boundary_geometry(files),
+    /绕向/,
+    "绕向矛盾应报错",
+  );
 });

@@ -5,6 +5,42 @@ import {
   type Coordinate,
 } from "./topology.ts";
 
+/** 一块坐标：内容 + 起始行号 */
+export interface CsvBlock {
+  /** 块的内容（不含分隔用的空行） */
+  text: string;
+  /** 块的第一行在原文件里的行号（1 起） */
+  startLine: number;
+}
+
+/**
+ * 按空行把 CSV 拆成若干块，并记住每块的起始行号。
+ *
+ * 行号是给「这一行/这几行有问题」用的 —— 报错与图上标记都要指到具体行。
+ */
+export function split_csv_blocks_indexed(text: string): CsvBlock[] {
+  const lines = text.replace(/^﻿/, "").split(/\r?\n/);
+  const blocks: CsvBlock[] = [];
+  let current: string[] = [];
+  let startLine = 1;
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (is_blank_row(line)) {
+      if (current.length > 0) {
+        blocks.push({ text: current.join("\n"), startLine });
+        current = [];
+      }
+      continue;
+    }
+    if (current.length === 0) startLine = index + 1;
+    current.push(line);
+  }
+  if (current.length > 0) blocks.push({ text: current.join("\n"), startLine });
+
+  return blocks;
+}
+
 /**
  * 按空行把 CSV 拆成若干块。
  *
@@ -15,23 +51,7 @@ import {
  * 「空行」包括真空行和全空单元格的行（Excel 另存 CSV 时写成 `,,`）。
  */
 export function split_csv_blocks(text: string): string[] {
-  const lines = text.replace(/^﻿/, "").split(/\r?\n/);
-  const blocks: string[] = [];
-  let current: string[] = [];
-
-  for (const line of lines) {
-    if (is_blank_row(line)) {
-      if (current.length > 0) {
-        blocks.push(current.join("\n"));
-        current = [];
-      }
-      continue;
-    }
-    current.push(line);
-  }
-  if (current.length > 0) blocks.push(current.join("\n"));
-
-  return blocks;
+  return split_csv_blocks_indexed(text).map((block) => block.text);
 }
 
 /**

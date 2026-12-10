@@ -114,7 +114,27 @@ function segments_cross(
  * 复杂度 O(n²) 带包围盒剪枝 —— 地块边界一般几百到几千点，毫秒级。
  */
 export function count_self_intersections(ring: ProjectedPoint[]): number {
-  if (ring.length < 4) return 0;
+  return find_segment_crossings(ring).length;
+}
+
+/** 一处真交叉：两条线段的起点下标（线段 i 连 points[i] 与 points[i+1]） */
+export interface SegmentCrossing {
+  /** 第一条线段的起点下标 */
+  a: number;
+  /** 第二条线段的起点下标 */
+  b: number;
+}
+
+/**
+ * 找出环里所有真交叉的线段对。
+ *
+ * 判定与 `count_self_intersections` 完全一致，区别是这里给出位置：
+ * 报错与图上打点都要靠它找到「哪几个序号出了问题」。
+ */
+export function find_segment_crossings(
+  ring: ProjectedPoint[],
+): SegmentCrossing[] {
+  if (ring.length < 4) return [];
 
   // 末点重复首点时把它去掉：末段是零长线段，留着只会干扰判断
   const closed =
@@ -123,7 +143,7 @@ export function count_self_intersections(ring: ProjectedPoint[]): number {
   const vertices = closed ? ring.slice(0, -1) : ring;
 
   const count = vertices.length;
-  if (count < 4) return 0;
+  if (count < 4) return [];
 
   const points: Coordinate[] = vertices.map((point) => [point.x, point.y]);
   const boxes = points.map((point, index) => {
@@ -136,7 +156,7 @@ export function count_self_intersections(ring: ProjectedPoint[]): number {
     };
   });
 
-  let crossings = 0;
+  const crossings: SegmentCrossing[] = [];
   for (let i = 0; i < count; i += 1) {
     for (let j = i + 1; j < count; j += 1) {
       const a1 = points[i];
@@ -159,11 +179,49 @@ export function count_self_intersections(ring: ProjectedPoint[]): number {
       if (a.maxX < b.minX || b.maxX < a.minX) continue;
       if (a.maxY < b.minY || b.maxY < a.minY) continue;
 
-      if (segments_cross(a1, a2, b1, b2)) crossings += 1;
+      if (segments_cross(a1, a2, b1, b2)) crossings.push({ a: i, b: j });
     }
   }
 
   return crossings;
+}
+
+/**
+ * 两条线段的交点坐标
+ *
+ * 平行或退化时返回 null。
+ */
+export function segment_intersection(
+  a1: Coordinate,
+  a2: Coordinate,
+  b1: Coordinate,
+  b2: Coordinate,
+): Coordinate | null {
+  const denominator =
+    (a2[0] - a1[0]) * (b2[1] - b1[1]) - (a2[1] - a1[1]) * (b2[0] - b1[0]);
+  if (Math.abs(denominator) <= 1e-12) return null;
+  const t =
+    ((b1[0] - a1[0]) * (b2[1] - b1[1]) -
+      (b1[1] - a1[1]) * (b2[0] - b1[0])) /
+    denominator;
+  return [a1[0] + t * (a2[0] - a1[0]), a1[1] + t * (a2[1] - a1[1])];
+}
+
+/**
+ * 环的有向面积（鞋带公式的一半）
+ *
+ * 负数 = 顺时针，正数 = 逆时针。ESRI Shapefile 的约定是
+ * 外环顺时针、内环（洞）逆时针，所以这个符号直接决定一个环是外环还是洞。
+ */
+export function signed_area(points: Coordinate[]): number {
+  if (points.length < 3) return 0;
+  let total = 0;
+  for (let i = 0; i < points.length; i += 1) {
+    const [x1, y1] = points[i];
+    const [x2, y2] = points[(i + 1) % points.length];
+    total += x1 * y2 - x2 * y1;
+  }
+  return total / 2;
 }
 
 /** 一个 part 的自交情况 */

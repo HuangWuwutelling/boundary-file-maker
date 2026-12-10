@@ -11,3 +11,6 @@ export * from "./centroid.ts";
 export * from "./zone-candidates.ts";
 export * from "./topology.ts";
 export * from "./shp-read.ts";
+export * from "./csv-rows.ts";
+export * from "./diagnostics.ts";
+export * from "./multi-polygon.ts";

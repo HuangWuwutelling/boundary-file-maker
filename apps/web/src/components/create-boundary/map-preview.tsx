@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { GeoJSONSource, Map as MapLibreMap } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import "maplibre-gl/dist/maplibre-gl.css";
+import type { Issue } from "@tools/shared";
 import type { LonLat } from "@/lib/geo";
 import type { Rings } from "@/lib/preview";
 
@@ -27,15 +28,63 @@ interface MapPreviewProps {
   /** 地块中心点，标在地图上；导出的 JPG 里不画这个点 */
   center: LonLat | null;
   fitToken: number;
+  /** 几何问题清单：问题点标在地图上，序号写进标记里 */
+  diagnostics: Issue[];
 }
 
 function collect_points(polygons: Rings[]): LonLat[] {
   return polygons.flatMap((rings) => rings.flat());
 }
 
-export function MapPreview({ polygons, center, fitToken }: MapPreviewProps) {
+/** 一个问题点：位置 + 标什么序号 */
+interface IssueMarker {
+  id: string;
+  point: LonLat;
+  /** 标记上写的序号 */
+  label: string;
+  /** 是不是挡住生成的问题 */
+  blocking: boolean;
+  /** 完整说明，鼠标悬停时显示 */
+  title: string;
+}
+
+/**
+ * 把问题清单摊成地图上的标记
+ *
+ * 一个问题可能带多个点（自交有几处交叉就有几个点），
+ * 标记上写这一处的序号 —— 用户在自己的表里能直接对上。
+ */
+function issue_markers(diagnostics: Issue[]): IssueMarker[] {
+  const markers: IssueMarker[] = [];
+  diagnostics.forEach((issue, index) => {
+    const points = issue.points ?? [];
+    if (points.length === 0) return;
+    points.forEach((point, pointIndex) => {
+      const label = issue.seqs[pointIndex] !== undefined
+        ? String(issue.seqs[pointIndex])
+        : String(issue.seqs[0] ?? "");
+      markers.push({
+        id: `${index}-${pointIndex}`,
+        point,
+        label,
+        blocking: issue.blocking,
+        title: `${issue.message}\n${issue.suggestion}`,
+      });
+    });
+  });
+  return markers;
+}
+
+export function MapPreview({
+  polygons,
+  center,
+  fitToken,
+  diagnostics,
+}: MapPreviewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
+  const maplibreRef = useRef<typeof import("maplibre-gl") | null>(null);
+  const markersRef = useRef<import("maplibre-gl").Marker[]>([]);
   const [ready, setReady] = useState(false);
   const lastFitToken = useRef(-1);
   const lastFitKey = useRef("");
@@ -50,6 +99,7 @@ export function MapPreview({ polygons, center, fitToken }: MapPreviewProps) {
       if (disposed || !containerRef.current) return;
 
       maplibregl.setWorkerUrl(workerUrl);
+      maplibreRef.current = maplibregl;
 
       const map = new maplibregl.Map({
         container: containerRef.current,
@@ -207,6 +257,37 @@ export function MapPreview({ polygons, center, fitToken }: MapPreviewProps) {
       );
     }
   }, [polygons, ready, fitToken, center]);
+
+  // 问题点：序号标在地图上，鼠标悬停看说明
+  useEffect(() => {
+    const map = mapRef.current;
+    const maplibregl = maplibreRef.current;
+    if (!map || !maplibregl || !ready) return;
+
+    // 先清掉上一轮的标记
+    for (const marker of markersRef.current) marker.remove();
+    markersRef.current = [];
+
+    for (const item of issue_markers(diagnostics)) {
+      const element = document.createElement("div");
+      element.className =
+        "flex h-6 min-w-6 items-center justify-center rounded-full border-2 " +
+        "border-white px-1 text-[11px] font-bold text-white shadow-md " +
+        (item.blocking ? "bg-red-600" : "bg-amber-500");
+      element.textContent = item.label;
+      element.title = item.title;
+      markersRef.current.push(
+        new maplibregl.Marker({ element })
+          .setLngLat(item.point)
+          .addTo(map),
+      );
+    }
+
+    return () => {
+      for (const marker of markersRef.current) marker.remove();
+      markersRef.current = [];
+    };
+  }, [diagnostics, ready]);
 
   return <div ref={containerRef} className="h-full w-full" />;
 }

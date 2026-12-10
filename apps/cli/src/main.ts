@@ -6,16 +6,20 @@ import {
   type BoundaryFile,
   create_dbf,
   files_to_shp,
+  polygon_to_shp,
 } from "@liuxspro/create-boundary";
 import type { Fields } from "@liuxspro/create-boundary";
 import {
+  build_multi_polygon,
   cgcs_to_lonlat,
   csv_file_name,
   DEFAULT_ZONE,
   find_ring_crossings,
+  group_rings,
   interior_point_of,
   is_number,
   normalize_csv,
+  parse_ring_rows,
   read_shp_rings,
   render_boundary_jpeg,
   self_intersection_message,
@@ -24,6 +28,7 @@ import {
   split_csv_blocks,
   split_implicit_rings,
   STAGES,
+  type Issue,
   zone_candidates,
   type ZoneCandidate,
 } from "@tools/shared";
@@ -635,6 +640,14 @@ function report(
         lat: candidate.lat,
       })),
       warnings: result.warnings,
+      issues: result.issues.map((issue) => ({
+        kind: issue.kind,
+        seqs: issue.seqs,
+        lines: issue.lines,
+        message: issue.message,
+        suggestion: issue.suggestion,
+        blocking: issue.blocking,
+      })),
     }));
     return;
   }
@@ -646,6 +659,12 @@ function report(
 
   for (const warning of result.warnings) {
     console.warn(`[create-boundary] 警告: ${warning}`);
+  }
+
+  for (const issue of result.issues) {
+    const tag = issue.blocking ? "问题" : "提示";
+    console.warn(`[create-boundary] ${tag}: ${issue.message}`);
+    console.warn(`[create-boundary]        ${issue.suggestion}`);
   }
 
   if (result.zoneCandidates.length > 0) {
@@ -737,9 +756,42 @@ async function main(): Promise<void> {
     dhInput ?? DEFAULT_ZONE,
   );
 
+  // 外环 + 洞：落在外环内部的环是洞（内环逆时针），面积按洞扣除。
+  // KML / KMZ 不走这条 —— 上游库那条路本来就认内环。
+  const input_files = loaded.map((entry) => entry.file);
+  const only_csv = input_files.every((file) =>
+    file.name.toLowerCase().endsWith(".csv")
+  );
+
   let boundary: Awaited<ReturnType<typeof files_to_shp>>;
+  let issues: Issue[] = [];
   try {
-    boundary = await files_to_shp(loaded.map((entry) => entry.file));
+    if (only_csv) {
+      const rows = input_files.map((file) =>
+        parse_ring_rows(String(file.content))
+      );
+      const grouped = group_rings(rows);
+      issues = grouped.issues;
+      const blocking = issues.filter((issue) => issue.blocking);
+      if (blocking.length > 0) {
+        throw new Error(
+          blocking
+            .map((issue) => `${issue.message}。${issue.suggestion}`)
+            .join("\n"),
+        );
+      }
+      // 先让上游库把每段环转成投影坐标，再按「外环 + 洞」重新组装
+      const projected = read_shp_rings((await files_to_shp(input_files)).shp.shp);
+      const crossings = find_ring_crossings(projected);
+      if (crossings.length > 0) {
+        throw new Error(self_intersection_message(crossings));
+      }
+      boundary = await polygon_to_shp(
+        build_multi_polygon(grouped.groups, projected),
+      );
+    } else {
+      boundary = await files_to_shp(input_files);
+    }
   } catch (err) {
     const message = errorMessage(err);
     throw new Error(`${message}${parseErrorHint(message)}`);
@@ -859,6 +911,7 @@ async function main(): Promise<void> {
       center,
       zoneCandidates,
       dryRun,
+      issues,
       warnings: [
         ...(zoneApplied && dhInput === null
           ? [

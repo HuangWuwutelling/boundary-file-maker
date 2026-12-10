@@ -9,7 +9,7 @@ import type { LonLat, Polygons, Ring } from "./geometry.ts";
  */
 
 /** 射线法判断点是否落在环内（奇偶规则，环闭合与否都可以） */
-function point_in_ring([x, y]: LonLat, ring: Ring): boolean {
+export function point_in_ring([x, y]: LonLat, ring: Ring): boolean {
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
     const [xi, yi] = ring[i];
