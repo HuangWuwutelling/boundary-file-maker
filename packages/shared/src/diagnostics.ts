@@ -139,13 +139,11 @@ export function detect_self_intersection(
     lines: [...new Set(lines)],
     points,
     message:
-      `这一段区域里有 ${crossings.length} 处线段互相穿过` +
-      `（${seq_range_text(seqs)}）`,
+      `${seq_range_text(seqs)} 的边界有 ${crossings.length} 处互相穿过`,
     suggestion:
       "这几块互不相连的区域被连成了一个环：" +
-      "同一个地块里互不相连的区域要用空行分开，" +
-      "或者每块区域用「重复首点」的方式单独闭合。" +
-      "自交环的面积属性不可信，不能直接上传。",
+      "用空行分开，或每块区域用「重复首点」单独闭合。" +
+      "自交环的面积不可信，不能上传。",
     blocking: true,
   };
 }
@@ -259,9 +257,8 @@ export function group_rings(
           lines: [...outer.map((row) => row.line), ...inner.map((row) => row.line)],
           points: ring_marker_points(inner, to_lonlat),
           message:
-            `这两段区域的边界互相穿过` +
-            `（${seq_range_text(outer.map((row) => row.seq))} 与 ` +
-            `${seq_range_text(inner.map((row) => row.seq))}）`,
+            `${seq_range_text(outer.map((row) => row.seq))} 与 ` +
+            `${seq_range_text(inner.map((row) => row.seq))} 的边界互相穿过`,
           suggestion:
             "两段区域互相穿过，只能算一块：把交叉处的点删掉，" +
             "或者把两段合并成一段连续的边界。",
@@ -291,12 +288,11 @@ export function group_rings(
           lines: inner.map((row) => row.line),
           points: ring_marker_points(inner, to_lonlat),
           message:
-            `${seq_range_text(inner.map((row) => row.seq))} 落在 ` +
-            `${seq_range_text(outer.map((row) => row.seq))} 内部 —— ` +
-            `按洞写出（逆时针），面积已扣除`,
+            `${seq_range_text(inner.map((row) => row.seq))} 是洞` +
+            `（落在 ${seq_range_text(outer.map((row) => row.seq))} 内部）`,
           suggestion:
-            "这一段是外环内部的洞：外环顺时针、内环逆时针，" +
-            "面积按洞扣除，不用改数据。",
+            "已按洞写出：外环顺时针、内环逆时针，" +
+            "面积扣掉这一块，不用改数据。",
           blocking: false,
         });
         continue;
@@ -315,8 +311,8 @@ export function group_rings(
           `但绕向是${innerOrientation < 0 ? "顺时针" : "逆时针"}` +
           `（外环的方向）`,
         suggestion:
-          "这一段是洞，绕向应该反过来：把这一段的点序倒过来，" +
-          "或者确认它其实不是洞、应该跟外环连成一片。",
+          "这一段是洞，绕向要反过来：把点序倒过来，" +
+          "或确认它不是洞、该跟外环连成一片。",
         blocking: true,
       });
     }

@@ -307,7 +307,14 @@ export default function Tool() {
       } catch (error) {
         if (cancelled) return;
         setShp(null);
-        setParseError(friendlyError(error));
+        const message = friendlyError(error);
+        // 自交的问题清单里已经写清楚了（带序号与改法），不再重复一条红条
+        const listed = preview.diagnostics.some(
+          (issue) => issue.kind === "self_intersection",
+        );
+        setParseError(
+          listed && /处自交/.test(message) ? null : message,
+        );
       } finally {
         if (!cancelled) setParsing(false);
       }
@@ -317,7 +324,7 @@ export default function Tool() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [sources, zoneValue]);
+  }, [sources, zoneValue, preview.diagnostics]);
 
   const setField = <K extends FieldKey>(key: K, value: FormValues[K]) =>
     setForm((previous) => ({ ...previous, [key]: value }));
@@ -579,7 +586,7 @@ export default function Tool() {
         {/* 坐标数据 */}
         <section
           aria-labelledby="data-heading"
-          className="order-1 rounded-xl border border-border/80 bg-card p-4 lg:col-start-1 lg:row-start-1"
+          className="order-1 rounded-xl border border-border/80 bg-card p-4 lg:col-start-1 lg:row-start-1 lg:max-h-full lg:overflow-y-auto"
         >
           <div className="flex items-center justify-between gap-2">
             <h2
@@ -592,6 +599,44 @@ export default function Tool() {
               CSV / KML / KMZ
             </span>
           </div>
+
+          {/* 问题清单放在最上面：有问题时不用往下拖才看得到 */}
+          {preview.diagnostics.length > 0 && (
+            <div className="mt-3 rounded-md border bg-muted/60 px-3 py-2 text-xs">
+              <div className="flex items-center gap-1.5 font-medium text-foreground">
+                {blockingIssues.length > 0
+                  ? <CircleAlert className="size-3.5 text-destructive" />
+                  : <CircleAlert className="size-3.5 text-amber-500" />}
+                {preview.diagnostics.length} 处需要留意
+                {blockingIssues.length > 0 && "（先改掉再生成）"}
+              </div>
+              <ul className="mt-2 max-h-44 space-y-2 overflow-y-auto">
+                {preview.diagnostics.map((issue, index) => (
+                  <li
+                    key={index}
+                    className={
+                      "border-l-2 pl-2 " +
+                      (issue.blocking ? "border-destructive" : "border-amber-500")
+                    }
+                  >
+                    <p className="text-foreground">{issue.message}</p>
+                    <p className="mt-0.5 text-muted-foreground">
+                      {issue.suggestion}
+                    </p>
+                    {issue.lines.length > 0 && (
+                      <p className="mt-0.5 text-[11px] text-muted-foreground">
+                        第 {issue.lines[0]}
+                        {issue.lines.length > 1
+                          ? `–${issue.lines[issue.lines.length - 1]}`
+                          : ""}{" "}
+                        行
+                      </p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           <div className="mt-3 grid grid-cols-2 gap-1 rounded-md bg-muted p-1">
             {(
@@ -772,42 +817,6 @@ export default function Tool() {
             </div>
           )}
 
-          {preview.diagnostics.length > 0 && (
-            <div className="mt-3 rounded-md border bg-muted/60 px-3 py-2 text-xs">
-              <div className="flex items-center gap-1.5 font-medium text-foreground">
-                {blockingIssues.length > 0
-                  ? <CircleAlert className="size-3.5 text-destructive" />
-                  : <CircleAlert className="size-3.5 text-amber-500" />}
-                {preview.diagnostics.length} 处需要留意
-                {blockingIssues.length > 0 && "（先改掉再生成）"}
-              </div>
-              <ul className="mt-2 space-y-2">
-                {preview.diagnostics.map((issue, index) => (
-                  <li
-                    key={index}
-                    className={
-                      "border-l-2 pl-2 " +
-                      (issue.blocking ? "border-destructive" : "border-amber-500")
-                    }
-                  >
-                    <p className="text-foreground">{issue.message}</p>
-                    <p className="mt-0.5 text-muted-foreground">
-                      {issue.suggestion}
-                    </p>
-                    {issue.lines.length > 0 && (
-                      <p className="mt-0.5 text-[11px] text-muted-foreground">
-                        第 {issue.lines[0]}
-                        {issue.lines.length > 1
-                          ? `–${issue.lines[issue.lines.length - 1]}`
-                          : ""}{" "}
-                        行
-                      </p>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
         </section>
 
         {/* 地块信息 */}
