@@ -19,15 +19,15 @@ import {
   interior_point_of,
   is_number,
   normalize_csv,
-  parse_ring_rows,
   read_shp_rings,
   render_boundary_jpeg,
   self_intersection_message,
   type Stage,
   split_cells,
-  split_csv_blocks,
+  split_csv_blocks_indexed,
   split_implicit_rings,
   STAGES,
+  type CoordinateRow,
   type Issue,
   zone_candidates,
   type ZoneCandidate,
@@ -464,6 +464,13 @@ interface LoadedFile {
   file: BoundaryFile;
   /** 第一个输入文件所在目录，作为默认输出目录 */
   dir: string;
+  /**
+   * 这一段环的坐标行
+   *
+   * 行号是**原文件**里的行号（拆块、拆环都不重新编号），
+   * 序号取表格第 1 列 —— 报错与提示都指着这两个数。
+   */
+  rows: CoordinateRow[];
 }
 
 /**
@@ -484,24 +491,28 @@ function pushCsvBlocks(
 ): { zone_applied: boolean; implicit_splits: number } {
   // 先归一化：两列补序号、缺带号按带号补全，之后才是 3 列的坐标表
   const normalized = normalize_csv(text, zone);
-  const blocks = split_csv_blocks(normalized.text);
+  // 用带行号的拆法：每块的起始行号要留在原文件坐标系里
+  const blocks = split_csv_blocks_indexed(normalized.text);
 
-  const expanded: string[] = [];
+  const expanded: { text: string; rows: CoordinateRow[] }[] = [];
   let implicitSplits = 0;
   for (const block of blocks) {
-    const split = split_implicit_rings(block);
+    const split = split_implicit_rings(block.text, block.startLine);
     implicitSplits += split.splits;
-    expanded.push(...split.blocks);
+    split.blocks.forEach((blockText, index) => {
+      expanded.push({ text: blockText, rows: split.rows[index] ?? [] });
+    });
   }
 
-  expanded.forEach((block) => checkCsvColumns(block, name));
-  expanded.forEach((block, index) => {
+  expanded.forEach((item) => checkCsvColumns(item.text, name));
+  expanded.forEach((item, index) => {
     loaded.push({
       file: {
         name: csv_file_name(name, index, expanded.length),
-        content: block,
+        content: item.text,
       },
       dir,
+      rows: item.rows,
     });
   });
   return { zone_applied: normalized.zone_applied, implicit_splits: implicitSplits };
@@ -528,7 +539,7 @@ async function loadFiles(
       const format = sniffFormat(bytes);
       const name = `标准输入.${format}`;
       if (format === "kmz") {
-        loaded.push({ file: { name, content: bytes }, dir: process.cwd() });
+        loaded.push({ file: { name, content: bytes }, dir: process.cwd(), rows: [] });
       } else {
         const text = decodeText(bytes);
         if (format === "csv") {
@@ -537,7 +548,7 @@ async function loadFiles(
           zoneApplied = result.zone_applied || zoneApplied;
           implicitSplits += result.implicit_splits;
         } else {
-          loaded.push({ file: { name, content: text }, dir: process.cwd() });
+          loaded.push({ file: { name, content: text }, dir: process.cwd(), rows: [] });
         }
       }
       continue;
@@ -555,6 +566,7 @@ async function loadFiles(
       loaded.push({
         file: { name: arg, content: buffer },
         dir: path.dirname(arg),
+        rows: [],
       });
       continue;
     }
@@ -566,7 +578,11 @@ async function loadFiles(
       zoneApplied = result.zone_applied || zoneApplied;
       implicitSplits += result.implicit_splits;
     } else {
-      loaded.push({ file: { name: arg, content: text }, dir: path.dirname(arg) });
+      loaded.push({
+        file: { name: arg, content: text },
+        dir: path.dirname(arg),
+        rows: [],
+      });
     }
   }
 
@@ -767,9 +783,8 @@ async function main(): Promise<void> {
   let issues: Issue[] = [];
   try {
     if (only_csv) {
-      const rows = input_files.map((file) =>
-        parse_ring_rows(String(file.content))
-      );
+      // 行号是原文件里的（拆块、拆环时都留着），不是拆块后的相对行号
+      const rows = loaded.map((entry) => entry.rows);
       const grouped = group_rings(rows);
       issues = grouped.issues;
       const blocking = issues.filter((issue) => issue.blocking);

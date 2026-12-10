@@ -1,4 +1,5 @@
 import { is_blank_row, parse_pair } from "./csv-normalize.ts";
+import { type CoordinateRow, parse_row } from "./csv-rows.ts";
 import {
   implicit_ring_ranges,
   same_coordinate,
@@ -87,6 +88,8 @@ export interface ImplicitRingSplit {
   blocks: string[];
   /** 切了几刀（0 表示原样返回） */
   splits: number;
+  /** 每段环的坐标行（行号是原文件里的行号，序号取表格第 1 列） */
+  rows: CoordinateRow[][];
 }
 
 /**
@@ -101,30 +104,46 @@ export interface ImplicitRingSplit {
  * 传入的文本应已归一化（补齐序号、纠正列序、补好带号），
  * 这样同一处坐标在文本里的写法一致，比较才准。
  */
-export function split_implicit_rings(block: string): ImplicitRingSplit {
+export function split_implicit_rings(
+  block: string,
+  startLine = 1,
+): ImplicitRingSplit {
   const lines = block.split(/\r?\n/);
-  const rows: { line: number; pair: Coordinate }[] = [];
+  const rows: CoordinateRow[] = [];
+  const rowLines: number[] = [];
 
   lines.forEach((line, index) => {
-    const pair = parse_pair(line);
-    if (pair) rows.push({ line: index, pair });
+    const row = parse_row(line, startLine + index);
+    if (row) {
+      rows.push(row);
+      rowLines.push(index);
+    }
   });
 
-  if (rows.length < 4) return { blocks: [block], splits: 0 };
+  if (rows.length < 4) {
+    return { blocks: [block], splits: 0, rows: [rows] };
+  }
 
   const ranges = implicit_ring_ranges(
-    rows.map((row) => row.pair),
+    rows.map((row) => [row.x, row.y] as Coordinate),
     same_coordinate,
   );
-  if (ranges.length <= 1) return { blocks: [block], splits: 0 };
+  if (ranges.length <= 1) {
+    return { blocks: [block], splits: 0, rows: [rows] };
+  }
 
   const blocks = ranges.map((range, index) => {
-    const first = rows[range.start].line;
-    const last = rows[range.end].line;
+    const first = rowLines[range.start];
+    const last = rowLines[range.end];
     // 表头（首行不是坐标）跟着第一块走
     const head = index === 0 ? lines.slice(0, first) : [];
     return [...head, ...lines.slice(first, last + 1)].join("\n");
   });
 
-  return { blocks, splits: ranges.length - 1 };
+  // 每段环的坐标行：行号是原文件里的行号，序号取表格第 1 列
+  const ringRows = ranges.map((range) =>
+    rows.slice(range.start, range.end + 1)
+  );
+
+  return { blocks, splits: ranges.length - 1, rows: ringRows };
 }
