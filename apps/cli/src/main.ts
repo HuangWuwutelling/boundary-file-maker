@@ -630,6 +630,8 @@ interface Report {
   zoneCandidates: ZoneCandidate[];
   dryRun: boolean;
   warnings: string[];
+  /** 几何问题清单：自交环、洞、绕向矛盾、段间穿过 */
+  issues: Issue[];
 }
 
 function report(
